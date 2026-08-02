@@ -46,7 +46,7 @@ function AdminDashboard() {
   useEffect(() => {
     const fetchGlobalStats = async () => {
       try {
-        const res = await fetch('http://localhost:5000/api/admin/stats', {
+        const res = await fetch('https://moises-backend-1p7d.onrender.com/api/admin/stats', {
           headers: { 
             'Content-Type': 'application/json',
             Authorization: `Bearer ${userInfo?.token}` 

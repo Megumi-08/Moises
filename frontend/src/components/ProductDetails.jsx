@@ -21,7 +21,7 @@ function ProductDetails() {
   useEffect(() => {
     const fetchSingleProduct = async () => {
       try {
-        const response = await fetch(`http://localhost:5000/api/products/${id}`);
+        const response = await fetch(`https://moises-backend-1p7d.onrender.com/api/products/${id}`);
         const data = await response.json();
         
         if (response.ok) {

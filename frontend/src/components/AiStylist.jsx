@@ -84,7 +84,7 @@ const AiStylist = () => {
     setLoading(true);
 
     try {
-      const response = await fetch('http://localhost:5000/api/ai-stylist', {
+      const response = await fetch('https://moises-backend-1p7d.onrender.com/api/ai-stylist', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ 

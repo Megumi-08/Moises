@@ -19,7 +19,7 @@ function ProductList({ category }) {
     const fetchProducts = async () => {
       try {
         setLoading(true);
-        let apiUrl = `http://localhost:5000/api/products?pageNumber=${page}`;
+        let apiUrl = `https://moises-backend-1p7d.onrender.com/api/products?pageNumber=${page}`;
         if (category !== 'all') {
           apiUrl += `&category=${category}`;
         }

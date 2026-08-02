@@ -19,7 +19,7 @@ export const getAdminOrders = createAsyncThunk(
   async (page = 1, { getState, rejectWithValue }) => {
     try {
       const { auth: { userInfo } } = getState();
-      const response = await fetch(`http://localhost:5000/api/orders?pageNumber=${page}`, {
+      const response = await fetch(`https://moises-backend-1p7d.onrender.com/api/orders?pageNumber=${page}`, {
         headers: { Authorization: `Bearer ${userInfo.token}` },
       });
       const data = await response.json();
@@ -36,7 +36,7 @@ export const updateOrderStatus = createAsyncThunk(
   async ({ id, status }, { getState, rejectWithValue }) => {
     try {
       const { auth: { userInfo } } = getState();
-      const response = await fetch(`http://localhost:5000/api/orders/${id}/status`, {
+      const response = await fetch(`https://moises-backend-1p7d.onrender.com/api/orders/${id}/status`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -58,7 +58,7 @@ export const getMyOrders = createAsyncThunk(
   async (_, { getState, rejectWithValue }) => {
     try {
       const { auth: { userInfo } } = getState();
-      const response = await fetch('http://localhost:5000/api/orders/myorders', {
+      const response = await fetch('https://moises-backend-1p7d.onrender.com/api/orders/myorders', {
         headers: { Authorization: `Bearer ${userInfo.token}` },
       });
       const data = await response.json();

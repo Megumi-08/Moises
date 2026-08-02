@@ -6,7 +6,7 @@ export const getAdminUsers = createAsyncThunk(
   async (page = 1, { getState, rejectWithValue }) => {
     try {
       const { auth: { userInfo } } = getState();
-      const response = await fetch(`http://localhost:5000/api/users?pageNumber=${page}`, {
+      const response = await fetch(`https://moises-backend-1p7d.onrender.com/api/users?pageNumber=${page}`, {
         headers: { Authorization: `Bearer ${userInfo.token}` },
       });
       const data = await response.json();
@@ -22,7 +22,7 @@ export const deleteAdminUser = createAsyncThunk(
   async (id, { getState, rejectWithValue }) => {
     try {
       const { auth: { userInfo } } = getState();
-      const response = await fetch(`http://localhost:5000/api/users/${id}`, {
+      const response = await fetch(`https://moises-backend-1p7d.onrender.com/api/users/${id}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${userInfo.token}` },
       });

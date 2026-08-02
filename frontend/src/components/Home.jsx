@@ -19,7 +19,7 @@ function Home() {
 
         // Keep searching pages UNTIL we have 3 of each OR we run out of pages!
         while ((foundFashion.length < 3 || foundBeauty.length < 3) && currentPage <= totalPages) {
-          const response = await fetch(`http://localhost:5000/api/products?keyword=&pageNumber=${currentPage}`);
+          const response = await fetch(`https://moises-backend-1p7d.onrender.com/api/products?keyword=&pageNumber=${currentPage}`);
           const data = await response.json();
           
           totalPages = data.pages; // Update to the real total pages from your backend

@@ -34,7 +34,7 @@ const StripeCheckoutForm = ({ totalPrice, shippingAddress, handleChange, cartIte
 
     try {
       // Step A: Create Payment Intent on the Backend
-      const intentRes = await fetch('http://localhost:5000/api/stripe/create-payment-intent', {
+      const intentRes = await fetch('https://moises-backend-1p7d.onrender.com/api/stripe/create-payment-intent', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -85,7 +85,7 @@ const StripeCheckoutForm = ({ totalPrice, shippingAddress, handleChange, cartIte
           isPaid: true, 
         };
 
-        const dbRes = await fetch('http://localhost:5000/api/orders', {
+        const dbRes = await fetch('https://moises-backend-1p7d.onrender.com/api/orders', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

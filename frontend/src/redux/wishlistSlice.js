@@ -6,7 +6,7 @@ export const getCloudWishlist = createAsyncThunk(
   async (_, { getState, rejectWithValue }) => {
     try {
       const { auth: { userInfo } } = getState();
-      const response = await fetch('http://localhost:5000/api/wishlist', {
+      const response = await fetch('https://moises-backend-1p7d.onrender.com/api/wishlist', {
         headers: { Authorization: `Bearer ${userInfo.token}` },
       });
       const data = await response.json();
@@ -25,7 +25,7 @@ export const addToCloudWishlist = createAsyncThunk(
   async (product, { getState, rejectWithValue }) => {
     try {
       const { auth: { userInfo } } = getState();
-      const response = await fetch(`http://localhost:5000/api/wishlist/${product._id}`, {
+      const response = await fetch(`https://moises-backend-1p7d.onrender.com/api/wishlist/${product._id}`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${userInfo.token}` },
       });
@@ -45,7 +45,7 @@ export const removeFromCloudWishlist = createAsyncThunk(
   async (product, { getState, rejectWithValue }) => {
     try {
       const { auth: { userInfo } } = getState();
-      const response = await fetch(`http://localhost:5000/api/wishlist/${product._id}`, {
+      const response = await fetch(`https://moises-backend-1p7d.onrender.com/api/wishlist/${product._id}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${userInfo.token}` },
       });

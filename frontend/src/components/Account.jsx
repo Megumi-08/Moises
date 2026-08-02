@@ -44,7 +44,7 @@ function Account() {
   useEffect(() => {
     const fetchProfileData = async () => {
       try {
-        const response = await fetch('http://localhost:5000/api/users/profile', {
+        const response = await fetch('https://moises-backend-1p7d.onrender.com/api/users/profile', {
           headers: { Authorization: `Bearer ${userInfo.token}` }
         });
         const data = await response.json();
@@ -90,7 +90,7 @@ function Account() {
     }
 
     try {
-      const response = await fetch('http://localhost:5000/api/users/profile', {
+      const response = await fetch('https://moises-backend-1p7d.onrender.com/api/users/profile', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userInfo.token}` },
         body: JSON.stringify({ action: 'updateProfile', name: `${profile.firstName} ${profile.lastName}`.trim(), email: profile.email, phone: profile.phone })
@@ -119,7 +119,7 @@ function Account() {
     }
 
     try {
-      const response = await fetch('http://localhost:5000/api/users/profile', {
+      const response = await fetch('https://moises-backend-1p7d.onrender.com/api/users/profile', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userInfo.token}` },
         body: JSON.stringify({ action: 'addAddress', address: newAddress })
@@ -133,7 +133,7 @@ function Account() {
   };
 
   const removeAddress = async (id) => {
-    const response = await fetch('http://localhost:5000/api/users/profile', {
+    const response = await fetch('https://moises-backend-1p7d.onrender.com/api/users/profile', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userInfo.token}` },
       body: JSON.stringify({ action: 'deleteAddress', addressId: id })
@@ -161,7 +161,7 @@ function Account() {
     }
 
     try {
-      const response = await fetch('http://localhost:5000/api/users/profile', {
+      const response = await fetch('https://moises-backend-1p7d.onrender.com/api/users/profile', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userInfo.token}` },
         body: JSON.stringify({ action: 'addCard', card: newCard })
@@ -176,7 +176,7 @@ function Account() {
   };
 
   const removeCard = async (id) => {
-    const response = await fetch('http://localhost:5000/api/users/profile', {
+    const response = await fetch('https://moises-backend-1p7d.onrender.com/api/users/profile', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userInfo.token}` },
       body: JSON.stringify({ action: 'deleteCard', cardId: id })
@@ -194,7 +194,7 @@ function Account() {
     setPassError(false); 
 
     try {
-      const response = await fetch('http://localhost:5000/api/users/profile', {
+      const response = await fetch('https://moises-backend-1p7d.onrender.com/api/users/profile', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userInfo.token}` },
         body: JSON.stringify({ action: 'updatePassword', currentPassword: passwords.currentPassword, newPassword: passwords.newPassword })

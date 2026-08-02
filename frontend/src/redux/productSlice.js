@@ -5,7 +5,7 @@ export const getAdminProducts = createAsyncThunk(
   'products/getAdminProducts',
   async (page = 1, { rejectWithValue }) => {
     try {
-      const response = await fetch(`http://localhost:5000/api/products?pageNumber=${page}`);
+      const response = await fetch(`https://moises-backend-1p7d.onrender.com/api/products?pageNumber=${page}`);
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || 'Failed to fetch products');
       return data; 
@@ -19,7 +19,7 @@ export const createAdminProduct = createAsyncThunk(
   async (productData, { getState, rejectWithValue }) => {
     try {
       const { auth: { userInfo } } = getState();
-      const response = await fetch('http://localhost:5000/api/products', {
+      const response = await fetch('https://moises-backend-1p7d.onrender.com/api/products', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -40,7 +40,7 @@ export const updateAdminProduct = createAsyncThunk(
   async ({ id, productData }, { getState, rejectWithValue }) => {
     try {
       const { auth: { userInfo } } = getState();
-      const response = await fetch(`http://localhost:5000/api/products/${id}`, {
+      const response = await fetch(`https://moises-backend-1p7d.onrender.com/api/products/${id}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -61,7 +61,7 @@ export const deleteAdminProduct = createAsyncThunk(
   async (id, { getState, rejectWithValue }) => {
     try {
       const { auth: { userInfo } } = getState();
-      const response = await fetch(`http://localhost:5000/api/products/${id}`, {
+      const response = await fetch(`https://moises-backend-1p7d.onrender.com/api/products/${id}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${userInfo.token}` },
       });
@@ -78,7 +78,7 @@ export const createReview = createAsyncThunk(
   async ({ productId, reviewData }, { getState, rejectWithValue }) => {
     try {
       const { auth: { userInfo } } = getState();
-      const response = await fetch(`http://localhost:5000/api/products/${productId}/reviews`, {
+      const response = await fetch(`https://moises-backend-1p7d.onrender.com/api/products/${productId}/reviews`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
