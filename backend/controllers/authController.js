@@ -1,13 +1,13 @@
 import User from '../models/User.js';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { isDbConnected, mockUsers, nextMockId, getJwtSecret } from '../mockStore.js';
 
-// Helper function to generate the digital VIP pass (JWT) matching your exact structure
 const generateToken = (userId, role) => {
   return jwt.sign(
-    { userId, role }, 
-    process.env.JWT_SECRET, 
-    { expiresIn: '7d' } // Kept your 7-day expiration!
+    { userId, role },
+    getJwtSecret(),
+    { expiresIn: '7d' }
   );
 };
 
@@ -18,17 +18,42 @@ export const registerUser = async (req, res) => {
   try {
     const { name, email, password } = req.body;
 
-    // 1. Check if the user already exists in the database
+    if (!isDbConnected()) {
+      const exists = mockUsers.find((u) => u.email === email);
+      if (exists) {
+        return res.status(400).json({ message: 'User already exists' });
+      }
+      const salt = await bcrypt.genSalt(10);
+      const hashedPassword = await bcrypt.hash(password, salt);
+      const user = {
+        _id: nextMockId(),
+        name,
+        email,
+        password: hashedPassword,
+        role: 'customer',
+        phone: '',
+        addresses: [],
+        paymentMethods: [],
+        createdAt: new Date().toISOString(),
+      };
+      mockUsers.push(user);
+      return res.status(201).json({
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        token: generateToken(user._id, user.role),
+      });
+    }
+
     const userExists = await User.findOne({ email });
     if (userExists) {
       return res.status(400).json({ message: 'User already exists' });
     }
 
-    // 2. Hash the password for security using Bcrypt
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(password, salt);
 
-    // 3. Create the user in MongoDB
     const user = await User.create({
       name,
       email,
@@ -40,7 +65,7 @@ export const registerUser = async (req, res) => {
         _id: user._id,
         name: user.name,
         email: user.email,
-        role: user.role, // Kept your 'role' field!
+        role: user.role,
         token: generateToken(user._id, user.role),
       });
     } else {
@@ -58,22 +83,31 @@ export const loginUser = async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    // 1. Check if a user with this email exists in MongoDB
+    if (!isDbConnected()) {
+      const user = mockUsers.find((u) => u.email === email);
+      if (user && (await bcrypt.compare(password, user.password))) {
+        return res.json({
+          _id: user._id,
+          name: user.name,
+          email: user.email,
+          role: user.role,
+          token: generateToken(user._id, user.role),
+        });
+      }
+      return res.status(401).json({ message: 'Invalid email or password' });
+    }
+
     const user = await User.findOne({ email });
 
-    // 2. If user exists, use Bcrypt to compare passwords
     if (user && (await bcrypt.compare(password, user.password))) {
-      
-      // Send the success ticket back to React
       res.json({
         _id: user._id,
         name: user.name,
         email: user.email,
-        role: user.role, // Kept your 'role' field!
+        role: user.role,
         token: generateToken(user._id, user.role),
       });
     } else {
-      // 401 means "Unauthorized" (Wrong email or password)
       res.status(401).json({ message: 'Invalid email or password' });
     }
   } catch (error) {
@@ -81,12 +115,22 @@ export const loginUser = async (req, res) => {
   }
 };
 
-// NEW: @desc    Get logged-in user's profile
-// NEW: @route   GET /api/auth/profile
-// NEW: @access  Private
+// @desc    Get logged-in user's profile
+// @route   GET /api/auth/profile
+// @access  Private
 export const getUserProfile = async (req, res) => {
   try {
-    // req.user will be securely provided by our future authMiddleware
+    if (!isDbConnected()) {
+      const user = mockUsers.find((u) => u._id === req.user._id);
+      if (!user) return res.status(404).json({ message: 'User not found' });
+      return res.json({
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+      });
+    }
+
     const user = await User.findById(req.user._id);
 
     if (user) {
@@ -104,19 +148,35 @@ export const getUserProfile = async (req, res) => {
   }
 };
 
-// NEW: @desc    Update name, email, or password
-// NEW: @route   PUT /api/auth/profile
-// NEW: @access  Private
+// @desc    Update name, email, or password
+// @route   PUT /api/auth/profile
+// @access  Private
 export const updateUserProfile = async (req, res) => {
   try {
+    if (!isDbConnected()) {
+      const user = mockUsers.find((u) => u._id === req.user._id);
+      if (!user) return res.status(404).json({ message: 'User not found' });
+      user.name = req.body.name || user.name;
+      user.email = req.body.email || user.email;
+      if (req.body.password) {
+        const salt = await bcrypt.genSalt(10);
+        user.password = await bcrypt.hash(req.body.password, salt);
+      }
+      return res.json({
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        token: generateToken(user._id, user.role),
+      });
+    }
+
     const user = await User.findById(req.user._id);
 
     if (user) {
-      // Update fields if they were typed in, otherwise keep the old ones
       user.name = req.body.name || user.name;
       user.email = req.body.email || user.email;
 
-      // If the user is trying to update their password, we must re-hash the new one!
       if (req.body.password) {
         const salt = await bcrypt.genSalt(10);
         user.password = await bcrypt.hash(req.body.password, salt);
@@ -129,7 +189,7 @@ export const updateUserProfile = async (req, res) => {
         name: updatedUser.name,
         email: updatedUser.email,
         role: updatedUser.role,
-        token: generateToken(updatedUser._id, updatedUser.role), // Give them a fresh token
+        token: generateToken(updatedUser._id, updatedUser.role),
       });
     } else {
       res.status(404).json({ message: 'User not found' });

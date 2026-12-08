@@ -1,153 +1,203 @@
-import { useState, useEffect } from 'react';
-import { Package, ShoppingBag, Users, Plus, Edit, Trash2, TrendingUp } from 'lucide-react'; 
+import { useState, useEffect, useCallback } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import { getAdminProducts, createAdminProduct, updateAdminProduct, deleteAdminProduct } from '../redux/productSlice';
+import { toast } from 'react-toastify';
+import {
+  LayoutDashboard,
+  Package,
+  Layers,
+  ShoppingBag,
+  UserCheck,
+  Users,
+  Boxes,
+  MessageSquare,
+  BarChart3,
+  Settings,
+  Search,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  RefreshCw,
+  LogOut,
+  ExternalLink,
+} from 'lucide-react';
+import {
+  getAdminProducts,
+  createAdminProduct,
+  updateAdminProduct,
+  deleteAdminProduct,
+} from '../redux/productSlice';
 import { getAdminOrders, updateOrderStatus } from '../redux/orderSlice';
 import { getAdminUsers, deleteAdminUser } from '../redux/adminUserSlice';
-import { toast } from 'react-toastify';
+import { logout, setCredentials } from '../redux/authSlice';
+import { clearCart } from '../redux/cartSlice';
+import { Modal, Drawer } from '../components/ui';
+import AdminOverviewSection from './AdminOverviewSection';
+import {
+  AdminProductsView,
+  AdminCategoriesView,
+  AdminInventoryView,
+} from './AdminCatalogViews';
+import {
+  AdminOrdersView,
+  AdminCustomersView,
+  AdminUsersView,
+  AdminReviewsView,
+  AdminAnalyticsView,
+  AdminSettingsView,
+} from './AdminOperationsViews';
+
+const SETTINGS_STORAGE_KEY = 'moises_admin_settings_v1';
+
+const DEFAULT_SETTINGS = {
+  storeName: 'Moises Atelier',
+  lowStockThreshold: 10,
+  defaultPeriod: '30d',
+  lowStockAlerts: true,
+  orderToasts: true,
+};
+
+const readStoredSettings = () => {
+  try {
+    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return DEFAULT_SETTINGS;
+    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+};
+
+const NAV_GROUPS = [
+  {
+    label: 'Workspace',
+    items: [
+      { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+      { id: 'analytics', label: 'Analytics', icon: BarChart3 },
+    ],
+  },
+  {
+    label: 'Catalog',
+    items: [
+      { id: 'products', label: 'Products', icon: Package },
+      { id: 'categories', label: 'Categories', icon: Layers },
+      { id: 'inventory', label: 'Inventory', icon: Boxes },
+    ],
+  },
+  {
+    label: 'Commerce',
+    items: [
+      { id: 'orders', label: 'Orders', icon: ShoppingBag },
+      { id: 'customers', label: 'Customers', icon: UserCheck },
+      { id: 'reviews', label: 'Reviews', icon: MessageSquare },
+    ],
+  },
+  {
+    label: 'System',
+    items: [
+      { id: 'users', label: 'Users', icon: Users },
+      { id: 'settings', label: 'Settings', icon: Settings },
+    ],
+  },
+];
+
+const NAV_TITLES = NAV_GROUPS.flatMap((g) => g.items).reduce((acc, item) => {
+  acc[item.id] = item.label;
+  return acc;
+}, {});
 
 function AdminDashboard() {
-  const [activeTab, setActiveTab] = useState('products');
   const dispatch = useDispatch();
-  
-  // --- AUTH STATE (To securely fetch the stats) ---
+  const navigate = useNavigate();
+
   const { userInfo } = useSelector((state) => state.auth);
+  const { products, loading: productsLoading, pages: productPages } = useSelector(
+    (state) => state.products
+  );
+  const { orders, loading: ordersLoading, pages: orderPages } = useSelector(
+    (state) => state.order
+  );
+  const { users, loading: usersLoading, pages: userPages } = useSelector(
+    (state) => state.adminUsers
+  );
 
-  // --- PRODUCT STATE ---
-  const { products, loading, page, pages } = useSelector((state) => state.products);
-  const [currentPage, setCurrentPage] = useState(1); 
+  const [settings, setSettings] = useState(readStoredSettings);
+  const [activeTab, setActiveTab] = useState('overview');
+  const [period, setPeriod] = useState(() => readStoredSettings().defaultPeriod || '30d');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [categoryPreset, setCategoryPreset] = useState('all');
 
-  // --- ORDER STATE ---
-  const { orders, loading: ordersLoading, page: orderPage, pages: orderPages } = useSelector((state) => state.order);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  const [currentProductPage, setCurrentProductPage] = useState(1);
   const [currentOrderPage, setCurrentOrderPage] = useState(1);
-
-  // --- USER STATE ---
-  const { users, loading: usersLoading, page: userPage, pages: userPages } = useSelector((state) => state.adminUsers);
   const [currentUserPage, setCurrentUserPage] = useState(1);
 
-  // --- MODAL & FORM STATE ---
+  const [overview, setOverview] = useState(null);
+  const [overviewLoading, setOverviewLoading] = useState(true);
+  const [refreshTick, setRefreshTick] = useState(0);
+
+  // Create / Edit Product Modal
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editProductId, setEditProductId] = useState(null);
-
   const [formData, setFormData] = useState({
-    name: '', price: '', stock: '', category: 'fashion', description: '', image: '' 
+    name: '',
+    price: '',
+    stock: '',
+    category: 'fashion',
+    description: '',
+    image: '',
   });
 
-  // 👉 THE NEW GLOBAL STATS STATE
-  const [globalStats, setGlobalStats] = useState({
-    totalRevenue: 0,
-    capturedOrders: 0,
-    activeProducts: 0,
-    registeredUsers: 0
-  });
+  // Order Detail Drawer (Corbel OrderSheet)
+  const [inspectedOrder, setInspectedOrder] = useState(null);
 
-  // 👉 FETCH THE LIVE GLOBAL DATA DIRECTLY FROM YOUR NEW MONGODB ROUTE!
-  useEffect(() => {
-    const fetchGlobalStats = async () => {
-      try {
-        const res = await fetch('https://moises-backend-1p7d.onrender.com/api/admin/stats', {
-          headers: { 
+  const token = userInfo?.token;
+  const lowStockThreshold = settings.lowStockThreshold || 10;
+
+  const fetchOverview = useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await fetch(
+        `/api/admin/overview?period=${encodeURIComponent(period)}&lowStockThreshold=${encodeURIComponent(
+          lowStockThreshold
+        )}`,
+        {
+          headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${userInfo?.token}` 
-          }
-        });
-        const data = await res.json();
-        if (res.ok) {
-          setGlobalStats(data);
+            Authorization: `Bearer ${token}`,
+          },
         }
-      } catch (error) {
-        console.error("Failed to fetch global stats", error);
+      );
+      if (res.ok) {
+        const data = await res.json();
+        setOverview(data);
+      }
+    } catch (error) {
+      console.error('Failed to fetch admin overview:', error);
+    } finally {
+      setOverviewLoading(false);
+    }
+  }, [token, period, lowStockThreshold]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      await Promise.resolve();
+      if (!cancelled) {
+        await fetchOverview();
       }
     };
-    
-    if (userInfo?.token) {
-      fetchGlobalStats();
-    }
-  }, [userInfo, activeTab]); // Refreshing on 'activeTab' change guarantees live data as you navigate!
-
-  const handleInputChange = (e) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
-  };
-
-  // --- PRODUCT HANDLERS ---
-  const openCreateModal = () => {
-    setIsEditing(false);
-    setEditProductId(null);
-    setFormData({ name: '', price: '', stock: '', category: 'fashion', description: '', image: '' });
-    setIsModalOpen(true);
-  };
-
-  const handleEditClick = (product) => {
-    setIsEditing(true);
-    setEditProductId(product._id);
-    setFormData({
-      name: product.name, price: product.price, stock: product.stock, category: product.category,
-      description: product.description, image: product.images && product.images.length > 0 ? product.images[0] : '' 
-    });
-    setIsModalOpen(true);
-  };
-
-  const handleDeleteProduct = async (id) => {
-    if (window.confirm('Are you absolutely sure you want to delete this product?')) {
-      try {
-        await dispatch(deleteAdminProduct(id)).unwrap();
-        toast.success('Product deleted successfully!');
-        dispatch(getAdminProducts(currentPage)); 
-      } catch (error) {
-        toast.error(error || 'Failed to delete product');
-      }
-    }
-  };
-
-  const handleSubmitProduct = async (e) => {
-    e.preventDefault(); 
-    try {
-      const formattedData = {
-        name: formData.name, price: formData.price, stock: formData.stock, category: formData.category,
-        description: formData.description, images: [formData.image] 
-      };
-      if (isEditing) {
-        await dispatch(updateAdminProduct({ id: editProductId, productData: formattedData })).unwrap();
-        toast.success('Product updated successfully!');
-      } else {
-        await dispatch(createAdminProduct(formattedData)).unwrap();
-        toast.success('Product created successfully!');
-      }
-      setIsModalOpen(false);
-      dispatch(getAdminProducts(currentPage)); 
-    } catch (error) {
-      toast.error(error || `Failed to ${isEditing ? 'update' : 'create'} product`);
-    }
-  };
-
-  // --- ORDER HANDLERS ---
-  const handleStatusChange = async (orderId, newStatus) => {
-    try {
-      await dispatch(updateOrderStatus({ id: orderId, status: newStatus })).unwrap();
-      toast.success('Order status updated!');
-      dispatch(getAdminOrders(currentOrderPage)); 
-    } catch (error) {
-      toast.error('Failed to update status');
-    }
-  };
-
-  // --- USER HANDLERS ---
-  const handleDeleteUser = async (id) => {
-    if (window.confirm('Are you sure you want to delete this user account?')) {
-      try {
-        await dispatch(deleteAdminUser(id)).unwrap();
-        toast.success('User deleted successfully!');
-        dispatch(getAdminUsers(currentUserPage)); 
-      } catch (error) {
-        toast.error(error || 'Failed to delete user');
-      }
-    }
-  };
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchOverview, refreshTick]);
 
   useEffect(() => {
-    dispatch(getAdminProducts(currentPage));
-  }, [dispatch, currentPage]);
+    dispatch(getAdminProducts(currentProductPage));
+  }, [dispatch, currentProductPage]);
 
   useEffect(() => {
     dispatch(getAdminOrders(currentOrderPage));
@@ -157,341 +207,800 @@ function AdminDashboard() {
     dispatch(getAdminUsers(currentUserPage));
   }, [dispatch, currentUserPage]);
 
-  return (
-    <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: '#f4f4f5' }}>
-      
-      {/* --- LEFT SIDEBAR --- */}
-      <div style={{ width: '260px', backgroundColor: '#111', color: '#fff', padding: '40px 20px' }}>
-        <h2 style={{ fontSize: '22px', marginBottom: '50px', letterSpacing: '2px', color: '#10B981', textAlign: 'center' }}>
-          GOD MODE
-        </h2>
-        
-        <button 
-          onClick={() => setActiveTab('products')}
-          style={{ width: '100%', padding: '15px', textAlign: 'left', background: activeTab === 'products' ? '#333' : 'transparent', color: '#fff', border: 'none', borderRadius: '8px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '15px', marginBottom: '10px', fontWeight: '600', transition: '0.2s' }}>
-          <Package size={20} /> Products
-        </button>
+  const triggerFullRefresh = () => {
+    setOverviewLoading(true);
+    setRefreshTick((t) => t + 1);
+    dispatch(getAdminProducts(currentProductPage));
+    dispatch(getAdminOrders(currentOrderPage));
+    dispatch(getAdminUsers(currentUserPage));
+  };
 
-        <button 
-          onClick={() => setActiveTab('orders')}
-          style={{ width: '100%', padding: '15px', textAlign: 'left', background: activeTab === 'orders' ? '#333' : 'transparent', color: '#fff', border: 'none', borderRadius: '8px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '15px', marginBottom: '10px', fontWeight: '600', transition: '0.2s' }}>
-          <ShoppingBag size={20} /> Orders
-        </button>
+  const handleTabSelect = (tabId) => {
+    if (tabId !== 'products') {
+      setCategoryPreset('all');
+    }
+    setActiveTab(tabId);
+    setMobileNavOpen(false);
+  };
 
-        <button 
-          onClick={() => setActiveTab('users')}
-          style={{ width: '100%', padding: '15px', textAlign: 'left', background: activeTab === 'users' ? '#333' : 'transparent', color: '#fff', border: 'none', borderRadius: '8px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '15px', fontWeight: '600', transition: '0.2s' }}>
-          <Users size={20} /> Users
-        </button>
+  const handlePeriodChange = (nextPeriod) => {
+    setOverviewLoading(true);
+    setPeriod(nextPeriod);
+  };
+
+  // Product modal handlers
+  const openCreateModal = (defaultCat = 'fashion') => {
+    setIsEditing(false);
+    setEditProductId(null);
+    setFormData({
+      name: '',
+      price: '',
+      stock: '',
+      category: defaultCat || 'fashion',
+      description: '',
+      image: '',
+    });
+    setIsModalOpen(true);
+  };
+
+  const handleEditClick = (product) => {
+    setIsEditing(true);
+    setEditProductId(product._id);
+    setFormData({
+      name: product.name || '',
+      price: product.price ?? '',
+      stock: product.stock ?? '',
+      category: product.category || 'fashion',
+      description: product.description || '',
+      image:
+        product.images && product.images.length > 0
+          ? product.images[0]
+          : product.image || '',
+    });
+    setIsModalOpen(true);
+  };
+
+  const handleDeleteProduct = async (id) => {
+    if (!window.confirm('Delete this product from the catalog?')) return;
+    try {
+      await dispatch(deleteAdminProduct(id)).unwrap();
+      toast.success('Product deleted');
+      triggerFullRefresh();
+    } catch (error) {
+      toast.error(error || 'Failed to delete product');
+    }
+  };
+
+  const handleSubmitProduct = async (e) => {
+    e.preventDefault();
+    try {
+      const payload = {
+        name: formData.name,
+        price: Number(formData.price),
+        stock: Number(formData.stock),
+        category: formData.category.trim().toLowerCase() || 'fashion',
+        description: formData.description,
+        images: [formData.image],
+      };
+
+      if (isEditing) {
+        await dispatch(updateAdminProduct({ id: editProductId, productData: payload })).unwrap();
+        toast.success('Product updated');
+      } else {
+        await dispatch(createAdminProduct(payload)).unwrap();
+        toast.success('Product created');
+      }
+
+      setIsModalOpen(false);
+      triggerFullRefresh();
+    } catch (error) {
+      toast.error(error || `Failed to ${isEditing ? 'update' : 'create'} product`);
+    }
+  };
+
+  const handleQuickStockUpdate = async (product, nextStock) => {
+    try {
+      await dispatch(
+        updateAdminProduct({
+          id: product._id,
+          productData: { stock: nextStock },
+        })
+      ).unwrap();
+      toast.success(`Updated stock for ${product.name}`);
+      triggerFullRefresh();
+    } catch (error) {
+      toast.error(error || 'Failed to update stock');
+    }
+  };
+
+  // Order status handler
+  const handleStatusChange = async (orderId, newStatus) => {
+    try {
+      await dispatch(updateOrderStatus({ id: orderId, status: newStatus })).unwrap();
+      if (settings.orderToasts) {
+        toast.success(`Order updated to ${newStatus}`);
+      }
+      if (inspectedOrder && inspectedOrder._id === orderId) {
+        setInspectedOrder((prev) => (prev ? { ...prev, orderStatus: newStatus } : prev));
+      }
+      triggerFullRefresh();
+    } catch {
+      toast.error('Failed to update order status');
+    }
+  };
+
+  // User management handlers
+  const handleUpdateUserRole = async (userId, nextRole) => {
+    try {
+      const res = await fetch(`/api/users/${userId}/role`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${userInfo?.token}`,
+        },
+        body: JSON.stringify({ role: nextRole }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.message || 'Could not update role');
+        return;
+      }
+      toast.success(`Role updated to ${nextRole}`);
+      triggerFullRefresh();
+    } catch {
+      toast.error('Failed to update user role');
+    }
+  };
+
+  const handleDeleteUser = async (id) => {
+    if (!window.confirm('Delete this user account?')) return;
+    try {
+      await dispatch(deleteAdminUser(id)).unwrap();
+      toast.success('User deleted');
+      triggerFullRefresh();
+    } catch (error) {
+      toast.error(error || 'Failed to delete user');
+    }
+  };
+
+  // Review moderation handler
+  const handleDeleteReview = async (productId, reviewId) => {
+    if (!window.confirm('Remove this customer review?')) return;
+    try {
+      const res = await fetch(`/api/products/${productId}/reviews/${reviewId}`, {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${userInfo?.token}`,
+        },
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.message || 'Failed to remove review');
+        return;
+      }
+      toast.success('Review removed');
+      triggerFullRefresh();
+    } catch {
+      toast.error('Failed to remove review');
+    }
+  };
+
+  // Settings handlers
+  const handleSaveSettings = (nextSettings) => {
+    setSettings(nextSettings);
+    try {
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(nextSettings));
+    } catch {
+      // Ignore storage quota errors
+    }
+    setOverviewLoading(true);
+    setRefreshTick((t) => t + 1);
+    toast.success('Console preferences saved');
+  };
+
+  const handleSaveAdminProfile = async (profileForm) => {
+    try {
+      const res = await fetch('/api/users/profile', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${userInfo?.token}`,
+        },
+        body: JSON.stringify({
+          action: 'updateProfile',
+          name: profileForm.name,
+          email: profileForm.email,
+          phone: profileForm.phone,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.message || 'Failed to update profile');
+        return;
+      }
+      dispatch(
+        setCredentials({
+          ...userInfo,
+          name: data.name,
+          email: data.email,
+        })
+      );
+      toast.success('Admin profile saved');
+      triggerFullRefresh();
+    } catch {
+      toast.error('Failed to save profile');
+    }
+  };
+
+  // CSV Exports
+  const downloadCsv = (filename, rows) => {
+    const csvContent = rows
+      .map((row) =>
+        row
+          .map((cell) => {
+            const s = String(cell ?? '');
+            return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+          })
+          .join(',')
+      )
+      .join('\n');
+
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleExportOverviewCsv = () => {
+    const m = overview?.metrics || {};
+    const series = overview?.revenueSeries || [];
+    const rows = [
+      [settings.storeName, `Overview Report (${period})`],
+      [],
+      ['Metric', 'Value'],
+      ['Total Revenue', m.totalRevenue || 0],
+      ['Total Orders', m.totalOrders || 0],
+      ['Total Customers', m.totalCustomers || 0],
+      ['Total Products', m.totalProducts || 0],
+      ['Pending Orders', m.pendingOrders || 0],
+      ['Low Stock Products', m.lowStockProducts || 0],
+      [],
+      ['Interval', 'Revenue (INR)', 'Orders'],
+      ...series.map((pt) => [pt.label, Math.round(pt.revenue || 0), pt.orders || 0]),
+    ];
+    downloadCsv(`moises-overview-${period}.csv`, rows);
+    toast.success(`Exported moises-overview-${period}.csv`);
+  };
+
+  const handleExportOrdersCsv = () => {
+    const rows = [
+      ['Order ID', 'Customer', 'Email', 'Placed', 'Paid', 'Status', 'Total (INR)'],
+      ...(orders || []).map((o) => [
+        o._id,
+        o.user?.name || o.shippingAddress?.fullName || 'Guest',
+        o.user?.email || '',
+        new Date(o.createdAt).toISOString().slice(0, 10),
+        o.isPaid ? 'Paid' : 'Pending',
+        o.orderStatus || 'Pending',
+        o.totalPrice || 0,
+      ]),
+    ];
+    downloadCsv('moises-orders.csv', rows);
+    toast.success('Exported moises-orders.csv');
+  };
+
+  const handleSignOut = () => {
+    dispatch(logout());
+    dispatch(clearCart());
+    navigate('/login');
+  };
+
+  const initials = (userInfo?.name || 'AD')
+    .split(' ')
+    .map((p) => p[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
+  const renderSidebarNav = (isCollapsed = false) => (
+    <div className="moises-admin-sidebar__inner">
+      <div className="moises-admin-sidebar__brand">
+        <Link to="/" className="moises-admin-brand-link" title="Return to storefront">
+          <span className="moises-admin-brand-mark" aria-hidden="true">
+            M
+          </span>
+          {!isCollapsed && (
+            <div className="moises-admin-brand-copy">
+              <strong>Moises</strong>
+              <span>{settings.storeName}</span>
+            </div>
+          )}
+        </Link>
       </div>
 
-      {/* --- RIGHT MAIN CONTENT AREA --- */}
-      <div style={{ flex: 1, padding: '50px' }}>
-        
-        {/* 👉 THE NEW OVERVIEW DASHBOARD CARDS POWERED BY MONGODB */}
-        <div className="admin-overview-grid">
-          
-          <div className="admin-stat-card">
-            <div className="stat-icon-wrapper" style={{ background: '#ecfdf5', color: '#10B981' }}>
-              <TrendingUp size={18} />
+      <nav className="moises-admin-nav" aria-label="Admin navigation">
+        {NAV_GROUPS.map((group) => (
+          <div key={group.label} className="moises-admin-nav__group">
+            {!isCollapsed && <p className="moises-admin-nav__heading">{group.label}</p>}
+            <ul className="moises-admin-nav__list">
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeTab === item.id;
+                const badgeCount =
+                  item.id === 'orders'
+                    ? overview?.metrics?.pendingOrders
+                    : item.id === 'inventory' && settings.lowStockAlerts
+                    ? overview?.metrics?.lowStockProducts
+                    : 0;
+
+                return (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      onClick={() => handleTabSelect(item.id)}
+                      title={isCollapsed ? item.label : undefined}
+                      aria-current={isActive ? 'page' : undefined}
+                      className={`moises-admin-nav__item ${isActive ? 'is-active' : ''}`}
+                    >
+                      <Icon size={17} strokeWidth={1.8} aria-hidden="true" />
+                      {!isCollapsed && (
+                        <>
+                          <span className="moises-admin-nav__label">{item.label}</span>
+                          {badgeCount > 0 && (
+                            <span className="moises-admin-nav__count tabular-nums">
+                              {badgeCount}
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+      </nav>
+
+      <div className="moises-admin-sidebar__foot">
+        <Link
+          to="/"
+          className="moises-admin-nav__item"
+          title={isCollapsed ? 'View Storefront' : undefined}
+        >
+          <ExternalLink size={17} strokeWidth={1.8} aria-hidden="true" />
+          {!isCollapsed && <span className="moises-admin-nav__label">View Storefront</span>}
+        </Link>
+      </div>
+    </div>
+  );
+
+  const catalogProducts = overview?.allProducts?.length ? overview.allProducts : products;
+
+  return (
+    <div
+      className={`moises-admin-shell ${sidebarCollapsed ? 'is-collapsed' : ''}`}
+    >
+      {/* Desktop & Collapsible Tablet Sidebar */}
+      <aside className="moises-admin-sidebar" aria-label="Admin sidebar">
+        {renderSidebarNav(sidebarCollapsed)}
+      </aside>
+
+      {/* Mobile Drawer Navigation */}
+      <Drawer
+        isOpen={mobileNavOpen}
+        onClose={() => setMobileNavOpen(false)}
+        side="left"
+        title="Moises Console"
+        className="moises-admin-mobile-drawer"
+      >
+        {renderSidebarNav(false)}
+      </Drawer>
+
+      {/* Main Workspace Column */}
+      <div className="moises-admin-workspace">
+        {/* Top Header: Menu/Collapse + Breadcrumb + Global Search + Account Controls */}
+        <header className="moises-admin-topbar">
+          <div className="moises-admin-topbar__left">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              className="moises-admin-topbar__menu-btn"
+              aria-label="Open navigation menu"
+            >
+              <Menu size={18} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed((c) => !c)}
+              className="moises-admin-topbar__collapse-btn"
+              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            >
+              {sidebarCollapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+            </button>
+
+            <div className="moises-admin-breadcrumb" aria-label="Breadcrumb">
+              <span className="moises-admin-breadcrumb__root">{settings.storeName}</span>
+              <span aria-hidden="true">/</span>
+              <strong className="moises-admin-breadcrumb__current">
+                {NAV_TITLES[activeTab] || 'Overview'}
+              </strong>
             </div>
-            <span className="stat-title">Total Revenue</span>
-            <h3 className="stat-value">₹{globalStats.totalRevenue.toLocaleString(undefined, { minimumFractionDigits: 2 })}</h3>
           </div>
 
-          <div className="admin-stat-card">
-            <div className="stat-icon-wrapper" style={{ background: '#eff6ff', color: '#3b82f6' }}>
-              <ShoppingBag size={18} />
+          <div className="moises-admin-topbar__right">
+            <div className="moises-admin-topbar__search">
+              <Search size={15} aria-hidden="true" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSearchQuery(val);
+                  if (activeTab === 'overview' && val.trim().length > 1) {
+                    setActiveTab('products');
+                  }
+                }}
+                placeholder="Search catalog, orders, users..."
+                aria-label="Global admin search"
+              />
             </div>
-            <span className="stat-title">Captured Orders</span>
-            <h3 className="stat-value">{globalStats.capturedOrders}</h3>
-          </div>
 
-          <div className="admin-stat-card">
-            <div className="stat-icon-wrapper" style={{ background: '#f5f3ff', color: '#6366f1' }}>
-              <Package size={18} />
-            </div>
-            <span className="stat-title">Active Products</span>
-            <h3 className="stat-value">{globalStats.activeProducts}</h3>
-          </div>
+            <button
+              type="button"
+              onClick={triggerFullRefresh}
+              className="moises-admin-topbar__icon-btn"
+              aria-label="Refresh dashboard data"
+              title="Refresh data"
+            >
+              <RefreshCw
+                size={16}
+                className={overviewLoading ? 'moises-admin-spin' : ''}
+              />
+            </button>
 
-          <div className="admin-stat-card">
-            <div className="stat-icon-wrapper" style={{ background: '#fffbeb', color: '#8b5cf6' }}>
-              <Users size={18} />
-            </div>
-            <span className="stat-title">Registered Clients</span>
-            <h3 className="stat-value">{globalStats.registeredUsers}</h3>
-          </div>
-
-        </div>
-
-        {/* === PRODUCTS SCREEN === */}
-        {activeTab === 'products' && (
-          <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '40px' }}>
-              <h1 style={{ margin: 0, color: '#111', fontSize: '32px' }}>Product Management</h1>
-              <button onClick={openCreateModal} style={{ background: '#111', color: '#fff', padding: '12px 24px', border: 'none', borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', fontWeight: 'bold', boxShadow: '0 4px 6px rgba(0,0,0,0.1)' }}>
-                <Plus size={18} /> Create Product
+            <div className="moises-admin-account-pill">
+              <span className="moises-admin-avatar" aria-hidden="true">
+                {initials}
+              </span>
+              <div className="moises-admin-account-copy">
+                <strong>{userInfo?.name || 'Admin'}</strong>
+                <span>Administrator</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="moises-admin-topbar__icon-btn"
+                aria-label="Sign out"
+                title="Sign out"
+              >
+                <LogOut size={15} />
               </button>
             </div>
-            
-            <div style={{ background: '#fff', padding: '0', borderRadius: '16px', boxShadow: '0 4px 15px rgba(0,0,0,0.03)', maxHeight: '600px', overflowY: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-                <thead style={{ position: 'sticky', top: 0, backgroundColor: '#fff', zIndex: 1, boxShadow: '0 2px 4px rgba(0,0,0,0.05)' }}>
-                  <tr style={{ color: '#888' }}>
-                    <th style={{ padding: '20px', borderBottom: '2px solid #eee' }}>ID</th>
-                    <th style={{ padding: '20px', borderBottom: '2px solid #eee' }}>NAME</th>
-                    <th style={{ padding: '20px', borderBottom: '2px solid #eee' }}>PRICE</th>
-                    <th style={{ padding: '20px', borderBottom: '2px solid #eee' }}>STOCK</th>
-                    <th style={{ padding: '20px', borderBottom: '2px solid #eee', textAlign: 'right' }}>ACTIONS</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {loading ? (
-                    <tr><td colSpan="5" style={{ textAlign: 'center', padding: '40px', color: '#aaa' }}>Loading inventory...</td></tr>
-                  ) : products.length === 0 ? (
-                    <tr><td colSpan="5" style={{ textAlign: 'center', padding: '40px', color: '#aaa' }}>No products found in MongoDB.</td></tr>
-                  ) : (
-                    products.map((product) => (
-                      <tr key={product._id} style={{ borderBottom: '1px solid #eee' }}>
-                        <td style={{ padding: '15px 20px', color: '#666', fontSize: '14px' }}>{product._id.substring(0, 8)}...</td>
-                        <td style={{ padding: '15px 20px', fontWeight: '500' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                            <img src={product.images && product.images.length > 0 ? product.images[0] : product.image} alt={product.name} style={{ width: '40px', height: '40px', objectFit: 'cover', borderRadius: '4px' }} />
-                            {product.name}
-                          </div>
-                        </td>
-                        <td style={{ padding: '15px 20px' }}>₹{product.price.toLocaleString()}</td>
-                        <td style={{ padding: '15px 20px' }}>
-                          <span style={{ background: product.stock > 0 ? '#d1fae5' : '#fee2e2', color: product.stock > 0 ? '#065f46' : '#991b1b', padding: '4px 8px', borderRadius: '4px', fontSize: '12px', fontWeight: 'bold' }}>
-                            {product.stock > 0 ? `${product.stock} in stock` : 'Out of Stock'}
-                          </span>
-                        </td>
-                        <td style={{ padding: '15px 20px', textAlign: 'right' }}>
-                          <button onClick={() => handleEditClick(product)} style={{ background: 'none', border: 'none', color: '#3b82f6', cursor: 'pointer', marginRight: '15px' }}><Edit size={18} /></button>
-                          <button onClick={() => handleDeleteProduct(product._id)} style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer' }}><Trash2 size={18} /></button>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-            {pages > 1 && (
-              <div style={{ display: 'flex', justifyContent: 'center', marginTop: '30px', gap: '8px' }}>
-                {[...Array(pages).keys()].map((x) => (
-                  <button key={x + 1} onClick={() => setCurrentPage(x + 1)} style={{ padding: '8px 16px', background: currentPage === x + 1 ? '#111' : '#fff', color: currentPage === x + 1 ? '#fff' : '#111', border: currentPage === x + 1 ? 'none' : '1px solid #ddd', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold', boxShadow: currentPage === x + 1 ? '0 4px 6px rgba(0,0,0,0.1)' : 'none', transition: '0.2s' }}>{x + 1}</button>
-                ))}
-              </div>
-            )}
           </div>
-        )}
+        </header>
 
-        {/* === ORDERS SCREEN === */}
-        {activeTab === 'orders' && (
-          <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '40px' }}>
-              <h1 style={{ margin: 0, color: '#111', fontSize: '32px' }}>Order Management</h1>
-            </div>
-            <div style={{ background: '#fff', padding: '0', borderRadius: '16px', boxShadow: '0 4px 15px rgba(0,0,0,0.03)', maxHeight: '600px', overflowY: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-                <thead style={{ position: 'sticky', top: 0, backgroundColor: '#fff', zIndex: 1, boxShadow: '0 2px 4px rgba(0,0,0,0.05)' }}>
-                  <tr style={{ color: '#888' }}>
-                    <th style={{ padding: '20px', borderBottom: '2px solid #eee' }}>ORDER ID</th>
-                    <th style={{ padding: '20px', borderBottom: '2px solid #eee' }}>CUSTOMER</th>
-                    <th style={{ padding: '20px', borderBottom: '2px solid #eee' }}>DATE</th>
-                    <th style={{ padding: '20px', borderBottom: '2px solid #eee' }}>TOTAL</th>
-                    <th style={{ padding: '20px', borderBottom: '2px solid #eee' }}>PAID</th>
-                    <th style={{ padding: '20px', borderBottom: '2px solid #eee' }}>STATUS</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {ordersLoading ? (
-                    <tr><td colSpan="6" style={{ textAlign: 'center', padding: '40px', color: '#aaa' }}>Loading orders...</td></tr>
-                  ) : !orders || orders.length === 0 ? (
-                    <tr><td colSpan="6" style={{ textAlign: 'center', padding: '40px', color: '#aaa' }}>No orders found.</td></tr>
-                  ) : (
-                    orders.map((order) => (
-                      <tr key={order._id} style={{ borderBottom: '1px solid #eee' }}>
-                        <td style={{ padding: '15px 20px', color: '#666', fontSize: '14px', fontWeight: '500' }}>{order._id.substring(0, 8)}...</td>
-                        <td style={{ padding: '15px 20px' }}>
-                          <div style={{ fontWeight: 'bold', color: '#333' }}>{order.user?.name || 'Guest'}</div>
-                          <div style={{ fontSize: '12px', color: '#888' }}>{order.user?.email || 'N/A'}</div>
-                        </td>
-                        <td style={{ padding: '15px 20px', color: '#555' }}>{new Date(order.createdAt).toLocaleDateString()}</td>
-                        <td style={{ padding: '15px 20px', fontWeight: 'bold' }}>₹{order.totalPrice.toLocaleString()}</td>
-                        <td style={{ padding: '15px 20px' }}>
-                          <span style={{ background: order.isPaid ? '#d1fae5' : '#fee2e2', color: order.isPaid ? '#065f46' : '#991b1b', padding: '4px 8px', borderRadius: '4px', fontSize: '12px', fontWeight: 'bold' }}>{order.isPaid ? 'Paid' : 'Pending'}</span>
-                        </td>
-                        <td style={{ padding: '15px 20px' }}>
-                          <select 
-                            value={order.orderStatus || 'Pending'} 
-                            onChange={(e) => handleStatusChange(order._id, e.target.value)}
-                            style={{ padding: '6px 12px', borderRadius: '6px', border: '1px solid #ddd', backgroundColor: order.orderStatus === 'Delivered' ? '#f0fdf4' : '#fff', fontWeight: '600', color: '#333', cursor: 'pointer' }}
-                          >
-                            <option value="Pending">Pending</option>
-                            <option value="Processing">Processing</option>
-                            <option value="Shipped">Shipped</option>
-                            <option value="Delivered">Delivered</option>
-                          </select>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-            {orderPages > 1 && (
-              <div style={{ display: 'flex', justifyContent: 'center', marginTop: '30px', gap: '8px' }}>
-                {[...Array(orderPages).keys()].map((x) => (
-                  <button key={x + 1} onClick={() => setCurrentOrderPage(x + 1)} style={{ padding: '8px 16px', background: currentOrderPage === x + 1 ? '#111' : '#fff', color: currentOrderPage === x + 1 ? '#fff' : '#111', border: currentOrderPage === x + 1 ? 'none' : '1px solid #ddd', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold', boxShadow: currentOrderPage === x + 1 ? '0 4px 6px rgba(0,0,0,0.1)' : 'none', transition: '0.2s' }}>{x + 1}</button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+        {/* Active View Content */}
+        <main className="moises-admin-main">
+          {activeTab === 'overview' && (
+            <AdminOverviewSection
+              userInfo={userInfo}
+              storeName={settings.storeName}
+              period={period}
+              onPeriodChange={handlePeriodChange}
+              overview={overview}
+              loading={overviewLoading}
+              onNavigate={handleTabSelect}
+              onInspectOrder={setInspectedOrder}
+              onStatusChange={handleStatusChange}
+              onEditProduct={handleEditClick}
+              onExportCsv={handleExportOverviewCsv}
+            />
+          )}
 
-        {/* === USERS SCREEN === */}
-        {activeTab === 'users' && (
-          <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '40px' }}>
-              <h1 style={{ margin: 0, color: '#111', fontSize: '32px' }}>User Management</h1>
-            </div>
+          {activeTab === 'products' && (
+            <AdminProductsView
+              key={categoryPreset}
+              products={products}
+              loading={productsLoading}
+              pages={productPages}
+              currentPage={currentProductPage}
+              onPageChange={setCurrentProductPage}
+              searchQuery={searchQuery}
+              onOpenCreate={openCreateModal}
+              onEditProduct={handleEditClick}
+              onDeleteProduct={handleDeleteProduct}
+              lowStockThreshold={Number(settings.lowStockThreshold) || 10}
+              initialCategory={categoryPreset}
+            />
+          )}
 
-            <div style={{ background: '#fff', padding: '0', borderRadius: '16px', boxShadow: '0 4px 15px rgba(0,0,0,0.03)', maxHeight: '600px', overflowY: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-                <thead style={{ position: 'sticky', top: 0, backgroundColor: '#fff', zIndex: 1, boxShadow: '0 2px 4px rgba(0,0,0,0.05)' }}>
-                  <tr style={{ color: '#888' }}>
-                    <th style={{ padding: '20px', borderBottom: '2px solid #eee' }}>ID</th>
-                    <th style={{ padding: '20px', borderBottom: '2px solid #eee' }}>NAME</th>
-                    <th style={{ padding: '20px', borderBottom: '2px solid #eee' }}>EMAIL</th>
-                    <th style={{ padding: '20px', borderBottom: '2px solid #eee' }}>ROLE</th>
-                    <th style={{ padding: '20px', borderBottom: '2px solid #eee', textAlign: 'right' }}>ACTIONS</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {usersLoading ? (
-                    <tr><td colSpan="5" style={{ textAlign: 'center', padding: '40px', color: '#aaa' }}>Loading users...</td></tr>
-                  ) : !users || users.length === 0 ? (
-                    <tr><td colSpan="5" style={{ textAlign: 'center', padding: '40px', color: '#aaa' }}>No users found.</td></tr>
-                  ) : (
-                    users.map((user) => (
-                      <tr key={user._id} style={{ borderBottom: '1px solid #eee' }}>
-                        <td style={{ padding: '15px 20px', color: '#666', fontSize: '14px', fontWeight: '500' }}>
-                          {user._id.substring(0, 8)}...
-                        </td>
-                        <td style={{ padding: '15px 20px', fontWeight: 'bold', color: '#333' }}>
-                          {user.name}
-                        </td>
-                        <td style={{ padding: '15px 20px', color: '#555' }}>
-                          {user.email}
-                        </td>
-                        <td style={{ padding: '15px 20px' }}>
-                          <span style={{ 
-                            background: user.role === 'admin' ? '#d1fae5' : '#f3f4f6', 
-                            color: user.role === 'admin' ? '#065f46' : '#4b5563', 
-                            padding: '4px 8px', borderRadius: '4px', fontSize: '12px', fontWeight: 'bold' 
-                          }}>
-                            {user.role === 'admin' ? 'Admin' : 'Customer'}
-                          </span>
-                        </td>
-                        <td style={{ padding: '15px 20px', textAlign: 'right' }}>
-                          <button 
-                            onClick={() => handleDeleteUser(user._id)}
-                            disabled={user.role === 'admin'}
-                            title={user.role === 'admin' ? "Cannot delete an Admin" : "Delete User"}
-                            style={{ background: 'none', border: 'none', color: user.role === 'admin' ? '#ccc' : '#ef4444', cursor: user.role === 'admin' ? 'not-allowed' : 'pointer' }}>
-                            <Trash2 size={18} />
-                          </button>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+          {activeTab === 'categories' && (
+            <AdminCategoriesView
+              categories={overview?.categoryBreakdown || []}
+              loading={overviewLoading}
+              onCreateInCategory={(cat) => openCreateModal(cat)}
+              onOpenProductsForCategory={(cat) => {
+                setCategoryPreset(cat);
+                setActiveTab('products');
+              }}
+            />
+          )}
 
-            {userPages > 1 && (
-              <div style={{ display: 'flex', justifyContent: 'center', marginTop: '30px', gap: '8px' }}>
-                {[...Array(userPages).keys()].map((x) => (
-                  <button
-                    key={x + 1}
-                    onClick={() => setCurrentUserPage(x + 1)}
-                    style={{
-                      padding: '8px 16px',
-                      background: currentUserPage === x + 1 ? '#111' : '#fff',
-                      color: currentUserPage === x + 1 ? '#fff' : '#111',
-                      border: currentUserPage === x + 1 ? 'none' : '1px solid #ddd',
-                      borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold',
-                      boxShadow: currentUserPage === x + 1 ? '0 4px 6px rgba(0,0,0,0.1)' : 'none',
-                      transition: '0.2s'
-                    }}
-                  >
-                    {x + 1}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+          {activeTab === 'inventory' && (
+            <AdminInventoryView
+              products={catalogProducts}
+              loading={overviewLoading && productsLoading}
+              searchQuery={searchQuery}
+              lowStockThreshold={Number(settings.lowStockThreshold) || 10}
+              onUpdateStock={handleQuickStockUpdate}
+              onEditProduct={handleEditClick}
+            />
+          )}
 
+          {activeTab === 'orders' && (
+            <AdminOrdersView
+              orders={orders}
+              loading={ordersLoading}
+              pages={orderPages}
+              currentPage={currentOrderPage}
+              onPageChange={setCurrentOrderPage}
+              searchQuery={searchQuery}
+              onStatusChange={handleStatusChange}
+              onInspectOrder={setInspectedOrder}
+              onExportOrdersCsv={handleExportOrdersCsv}
+            />
+          )}
+
+          {activeTab === 'customers' && (
+            <AdminCustomersView
+              customers={overview?.customers || []}
+              loading={overviewLoading}
+              searchQuery={searchQuery}
+            />
+          )}
+
+          {activeTab === 'users' && (
+            <AdminUsersView
+              users={users}
+              loading={usersLoading}
+              pages={userPages}
+              currentPage={currentUserPage}
+              onPageChange={setCurrentUserPage}
+              currentAdminId={userInfo?._id}
+              searchQuery={searchQuery}
+              onUpdateRole={handleUpdateUserRole}
+              onDeleteUser={handleDeleteUser}
+            />
+          )}
+
+          {activeTab === 'reviews' && (
+            <AdminReviewsView
+              reviews={overview?.reviews || []}
+              averageRating={overview?.metrics?.averageRating || 0}
+              loading={overviewLoading}
+              searchQuery={searchQuery}
+              onDeleteReview={handleDeleteReview}
+            />
+          )}
+
+          {activeTab === 'analytics' && (
+            <AdminAnalyticsView
+              overview={overview}
+              loading={overviewLoading}
+              period={period}
+              onPeriodChange={handlePeriodChange}
+              onExportCsv={handleExportOverviewCsv}
+            />
+          )}
+
+          {activeTab === 'settings' && (
+            <AdminSettingsView
+              userInfo={userInfo}
+              settings={settings}
+              onSaveSettings={handleSaveSettings}
+              onSaveProfile={handleSaveAdminProfile}
+            />
+          )}
+        </main>
       </div>
 
-      {/* --- DYNAMIC CREATE/EDIT PRODUCT MODAL --- */}
-      {isModalOpen && (
-        <div style={{ 
-          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, 
-          backgroundColor: 'rgba(0, 0, 0, 0.4)', backdropFilter: 'blur(4px)', 
-          zIndex: 1000, display: 'flex', justifyContent: 'center', alignItems: 'center' 
-        }}>
-          <div style={{ background: '#fff', padding: '40px', borderRadius: '16px', width: '100%', maxWidth: '500px', boxShadow: '0 20px 40px rgba(0,0,0,0.2)' }}>
-            
-            <h2 style={{ margin: '0 0 20px 0', fontSize: '24px', color: '#111' }}>
-              {isEditing ? 'Edit Product' : 'Add New Product'}
-            </h2>
-            
-            <form onSubmit={handleSubmitProduct} style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
-              <div>
-                <label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold', color: '#555' }}>Product Name</label>
-                <input type="text" name="name" value={formData.name} onChange={handleInputChange} placeholder="e.g. Classic White Tee" style={{ width: '100%', padding: '10px 15px', borderRadius: '8px', border: '1px solid #ddd', fontSize: '14px' }} required />
-              </div>
-              <div style={{ display: 'flex', gap: '15px' }}>
-                <div style={{ flex: 1 }}>
-                  <label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold', color: '#555' }}>Price (₹)</label>
-                  <input type="number" name="price" value={formData.price} onChange={handleInputChange} placeholder="999" style={{ width: '100%', padding: '10px 15px', borderRadius: '8px', border: '1px solid #ddd', fontSize: '14px' }} required />
-                </div>
-                <div style={{ flex: 1 }}>
-                  <label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold', color: '#555' }}>Stock</label>
-                  <input type="number" name="stock" value={formData.stock} onChange={handleInputChange} placeholder="50" style={{ width: '100%', padding: '10px 15px', borderRadius: '8px', border: '1px solid #ddd', fontSize: '14px' }} required />
-                </div>
-              </div>
-              <div>
-                <label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold', color: '#555' }}>Category</label>
-                <select name="category" value={formData.category} onChange={handleInputChange} style={{ width: '100%', padding: '10px 15px', borderRadius: '8px', border: '1px solid #ddd', fontSize: '14px', backgroundColor: '#fff' }}>
-                  <option value="fashion">Fashion</option>
-                  <option value="beauty">Beauty</option>
-                </select>
-              </div>
-              <div>
-                <label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold', color: '#555' }}>Image URL</label>
-                <input type="text" name="image" value={formData.image} onChange={handleInputChange} placeholder="https://example.com/image.jpg" style={{ width: '100%', padding: '10px 15px', borderRadius: '8px', border: '1px solid #ddd', fontSize: '14px' }} required />
-              </div>
-              <div>
-                <label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold', color: '#555' }}>Description</label>
-                <textarea name="description" value={formData.description} onChange={handleInputChange} rows="3" placeholder="Describe the product..." style={{ width: '100%', padding: '10px 15px', borderRadius: '8px', border: '1px solid #ddd', fontSize: '14px', resize: 'none' }} required></textarea>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '10px' }}>
-                <button type="button" onClick={() => setIsModalOpen(false)} style={{ padding: '12px 20px', background: '#f4f4f5', color: '#333', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold' }}>
-                  Cancel
-                </button>
-                <button type="submit" style={{ padding: '12px 20px', background: '#10B981', color: '#fff', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold' }}>
-                  {isEditing ? 'Save Changes' : 'Save Product'}
-                </button>
-              </div>
-            </form>
+      {/* Create / Edit Product Modal */}
+      <Modal
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        title={isEditing ? 'Edit Product' : 'Add New Product'}
+        size="md"
+      >
+        <form onSubmit={handleSubmitProduct} className="moises-admin-modal-form">
+          <div className="moises-admin-field">
+            <label htmlFor="prod-name">Product Name</label>
+            <input
+              id="prod-name"
+              type="text"
+              name="name"
+              value={formData.name}
+              onChange={(e) => setFormData((p) => ({ ...p, name: e.target.value }))}
+              placeholder="e.g. Tailored Linen Trench"
+              required
+            />
           </div>
-        </div>
-      )}
+
+          <div className="moises-admin-field-row">
+            <div className="moises-admin-field">
+              <label htmlFor="prod-price">Price (₹)</label>
+              <input
+                id="prod-price"
+                type="number"
+                min="0"
+                name="price"
+                value={formData.price}
+                onChange={(e) => setFormData((p) => ({ ...p, price: e.target.value }))}
+                placeholder="2499"
+                required
+              />
+            </div>
+
+            <div className="moises-admin-field">
+              <label htmlFor="prod-stock">Stock Units</label>
+              <input
+                id="prod-stock"
+                type="number"
+                min="0"
+                name="stock"
+                value={formData.stock}
+                onChange={(e) => setFormData((p) => ({ ...p, stock: e.target.value }))}
+                placeholder="25"
+                required
+              />
+            </div>
+          </div>
+
+          <div className="moises-admin-field">
+            <label htmlFor="prod-category">Category</label>
+            <select
+              id="prod-category"
+              name="category"
+              value={formData.category}
+              onChange={(e) => setFormData((p) => ({ ...p, category: e.target.value }))}
+            >
+              <option value="fashion">Fashion</option>
+              <option value="beauty">Beauty</option>
+            </select>
+          </div>
+
+          <div className="moises-admin-field">
+            <label htmlFor="prod-image">Image URL</label>
+            <input
+              id="prod-image"
+              type="text"
+              name="image"
+              value={formData.image}
+              onChange={(e) => setFormData((p) => ({ ...p, image: e.target.value }))}
+              placeholder="https://..."
+              required
+            />
+          </div>
+
+          <div className="moises-admin-field">
+            <label htmlFor="prod-desc">Description</label>
+            <textarea
+              id="prod-desc"
+              name="description"
+              rows={3}
+              value={formData.description}
+              onChange={(e) => setFormData((p) => ({ ...p, description: e.target.value }))}
+              placeholder="Describe materials, silhouette, and finish..."
+              required
+            />
+          </div>
+
+          <div className="moises-admin-modal-actions">
+            <button
+              type="button"
+              onClick={() => setIsModalOpen(false)}
+              className="moises-admin-btn moises-admin-btn--ghost"
+            >
+              Cancel
+            </button>
+            <button type="submit" className="moises-admin-btn moises-admin-btn--primary">
+              {isEditing ? 'Save Changes' : 'Create Product'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Order Details Sheet Drawer (Corbel OrderSheet) */}
+      <Drawer
+        isOpen={Boolean(inspectedOrder)}
+        onClose={() => setInspectedOrder(null)}
+        side="right"
+        title={
+          inspectedOrder
+            ? `Order #${String(inspectedOrder._id).slice(-6).toUpperCase()}`
+            : 'Order Details'
+        }
+      >
+        {inspectedOrder && (
+          <div className="moises-admin-order-sheet">
+            <div className="moises-admin-order-sheet__meta">
+              <div>
+                <span>Placed</span>
+                <strong className="tabular-nums">
+                  {new Date(inspectedOrder.createdAt).toLocaleString()}
+                </strong>
+              </div>
+              <div>
+                <span>Payment</span>
+                <strong>{inspectedOrder.isPaid ? 'Paid' : 'Pending'}</strong>
+              </div>
+              <div>
+                <span>Total</span>
+                <strong className="tabular-nums">
+                  ₹{Number(inspectedOrder.totalPrice || 0).toLocaleString()}
+                </strong>
+              </div>
+            </div>
+
+            <div className="moises-admin-order-sheet__block">
+              <h4>Fulfillment Status</h4>
+              <select
+                aria-label="Update inspected order status"
+                value={inspectedOrder.orderStatus || 'Pending'}
+                onChange={(e) => handleStatusChange(inspectedOrder._id, e.target.value)}
+                className="moises-admin-select moises-admin-select--full"
+              >
+                <option value="Pending">Pending</option>
+                <option value="Processing">Processing</option>
+                <option value="Shipped">Shipped</option>
+                <option value="Delivered">Delivered</option>
+              </select>
+            </div>
+
+            <div className="moises-admin-order-sheet__block">
+              <h4>Customer &amp; Shipping</h4>
+              <p className="moises-admin-cell-primary">
+                {inspectedOrder.shippingAddress?.fullName ||
+                  inspectedOrder.user?.name ||
+                  'Guest'}
+              </p>
+              {inspectedOrder.user?.email && (
+                <p className="moises-admin-cell-sub">{inspectedOrder.user.email}</p>
+              )}
+              {inspectedOrder.shippingAddress && (
+                <p className="moises-admin-cell-sub">
+                  {inspectedOrder.shippingAddress.address},{' '}
+                  {inspectedOrder.shippingAddress.city}{' '}
+                  {inspectedOrder.shippingAddress.postalCode}
+                </p>
+              )}
+            </div>
+
+            <div className="moises-admin-order-sheet__block">
+              <h4>Items ({(inspectedOrder.orderItems || []).length})</h4>
+              <ul className="moises-admin-list">
+                {(inspectedOrder.orderItems || []).map((item, idx) => (
+                  <li key={`${item.product}-${idx}`} className="moises-admin-list__row">
+                    <div className="moises-admin-list__info">
+                      <span className="moises-admin-list__title">{item.name}</span>
+                      <span className="moises-admin-list__meta tabular-nums">
+                        Qty {item.qty} × ₹{Number(item.price || 0).toLocaleString()}
+                      </span>
+                    </div>
+                    <strong className="tabular-nums">
+                      ₹{Number((item.qty || 1) * (item.price || 0)).toLocaleString()}
+                    </strong>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )}
+      </Drawer>
     </div>
   );
 }

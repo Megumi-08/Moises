@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import { getMyOrders, clearOrders } from '../redux/orderSlice';
@@ -44,7 +44,7 @@ function Account() {
   useEffect(() => {
     const fetchProfileData = async () => {
       try {
-        const response = await fetch('https://moises-backend-1p7d.onrender.com/api/users/profile', {
+        const response = await fetch('/api/users/profile', {
           headers: { Authorization: `Bearer ${userInfo.token}` }
         });
         const data = await response.json();
@@ -59,7 +59,7 @@ function Account() {
           setAddresses(data.addresses || []);
           setPaymentMethods(data.paymentMethods || []);
         }
-      } catch (error) { console.error("Failed to load profile data"); }
+      } catch { console.error("Failed to load profile data"); }
     };
     if (userInfo) fetchProfileData();
   }, [userInfo]);
@@ -90,7 +90,7 @@ function Account() {
     }
 
     try {
-      const response = await fetch('https://moises-backend-1p7d.onrender.com/api/users/profile', {
+      const response = await fetch('/api/users/profile', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userInfo.token}` },
         body: JSON.stringify({ action: 'updateProfile', name: `${profile.firstName} ${profile.lastName}`.trim(), email: profile.email, phone: profile.phone })
@@ -100,7 +100,7 @@ function Account() {
         dispatch(setCredentials(data));
         toast.success("Personal Information Updated");
       } else { toast.error(data.message); }
-    } catch (error) { toast.error("Update failed"); }
+    } catch { toast.error("Update failed"); }
   };
 
   // --- TAB 3: ADDRESS LOGIC ---
@@ -119,7 +119,7 @@ function Account() {
     }
 
     try {
-      const response = await fetch('https://moises-backend-1p7d.onrender.com/api/users/profile', {
+      const response = await fetch('/api/users/profile', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userInfo.token}` },
         body: JSON.stringify({ action: 'addAddress', address: newAddress })
@@ -129,11 +129,11 @@ function Account() {
         setNewAddress({ firstName: '', lastName: '', streetAddress: '', city: '', state: '', zipCode: '', phone: '' });
         toast.success("New Address Added");
       } else { toast.error("Failed to add address"); }
-    } catch (error) { toast.error("Server connection failed"); }
+    } catch { toast.error("Server connection failed"); }
   };
 
   const removeAddress = async (id) => {
-    const response = await fetch('https://moises-backend-1p7d.onrender.com/api/users/profile', {
+    const response = await fetch('/api/users/profile', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userInfo.token}` },
       body: JSON.stringify({ action: 'deleteAddress', addressId: id })
@@ -161,7 +161,7 @@ function Account() {
     }
 
     try {
-      const response = await fetch('https://moises-backend-1p7d.onrender.com/api/users/profile', {
+      const response = await fetch('/api/users/profile', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userInfo.token}` },
         body: JSON.stringify({ action: 'addCard', card: newCard })
@@ -172,11 +172,11 @@ function Account() {
         setNewCard({ nameOnCard: '', cardNumber: '', expiryDate: '', cvv: '' });
         toast.success("Card Added");
       } else { toast.error(data.message); } 
-    } catch (error) { toast.error("Server connection failed"); }
+    } catch { toast.error("Server connection failed"); }
   };
 
   const removeCard = async (id) => {
-    const response = await fetch('https://moises-backend-1p7d.onrender.com/api/users/profile', {
+    const response = await fetch('/api/users/profile', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userInfo.token}` },
       body: JSON.stringify({ action: 'deleteCard', cardId: id })
@@ -194,7 +194,7 @@ function Account() {
     setPassError(false); 
 
     try {
-      const response = await fetch('https://moises-backend-1p7d.onrender.com/api/users/profile', {
+      const response = await fetch('/api/users/profile', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${userInfo.token}` },
         body: JSON.stringify({ action: 'updatePassword', currentPassword: passwords.currentPassword, newPassword: passwords.newPassword })
@@ -208,7 +208,7 @@ function Account() {
         if (data.message === 'Wrong Current Password') setPassError(true);
         else toast.error(data.message);
       }
-    } catch (error) { toast.error("Failed to update password"); }
+    } catch { toast.error("Failed to update password"); }
   };
 
   return (

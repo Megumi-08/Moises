@@ -1,197 +1,581 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
-import { useDispatch, useSelector } from 'react-redux'; 
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { useParams, Link, useNavigate } from 'react-router-dom';
+import { useDispatch, useSelector } from 'react-redux';
+import {
+  Minus,
+  Plus,
+  ShoppingBag,
+  Heart,
+  Star,
+  ChevronLeft,
+  ChevronRight,
+  Maximize2,
+  Truck,
+  ShieldCheck,
+  RotateCcw,
+  ArrowRight,
+  PackageSearch,
+} from 'lucide-react';
+import { toast } from 'react-toastify';
 import { addToCart } from '../redux/cartSlice';
 import { addToCloudWishlist, removeFromCloudWishlist } from '../redux/wishlistSlice';
-import { Minus, Plus, ShoppingBag } from 'lucide-react';
-import ProductReviews from './ProductReviews'; // 👉 1. IMPORTED THE NEW REVIEWS SYSTEM!
+import ProductReviews from './ProductReviews';
+import ProductCard from './ProductCard';
+import { Button, IconButton, Badge, LoadingSkeleton, EmptyState, Modal, SectionHeading } from './ui';
+import { scrollToAnchor } from '../hooks/useLenisScroll';
+
+const FASHION_SIZES = ['S', 'M', 'L', 'XL', 'XXL'];
 
 function ProductDetails() {
   const { id } = useParams();
   const dispatch = useDispatch();
+  const navigate = useNavigate();
 
-  const wishlistItems = useSelector((state) => state.wishlist.wishlistItems);
+  const { userInfo } = useSelector((state) => state.auth);
+  const wishlistItems = useSelector((state) => state.wishlist.wishlistItems) || [];
 
   const [product, setProduct] = useState(null);
+  const [relatedProducts, setRelatedProducts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState('');
+
+  const [activeImageIdx, setActiveImageIdx] = useState(0);
+  const [imgErrorMap, setImgErrorMap] = useState({});
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+
   const [quantity, setQuantity] = useState(1);
-  const [selectedSize, setSelectedSize] = useState('M'); 
+  const [selectedSize, setSelectedSize] = useState('M');
   const [activeTab, setActiveTab] = useState('description');
+  const [addedFeedback, setAddedFeedback] = useState(false);
+
+  const tabsRef = useRef(null);
 
   useEffect(() => {
-    const fetchSingleProduct = async () => {
+    let cancelled = false;
+
+    const loadProduct = async () => {
+      await Promise.resolve();
+      if (cancelled) return;
+      setLoading(true);
+      setFetchError('');
+
       try {
-        const response = await fetch(`https://moises-backend-1p7d.onrender.com/api/products/${id}`);
+        const response = await fetch(`/api/products/${id}`);
         const data = await response.json();
-        
-        if (response.ok) {
-          setProduct(data);
+
+        if (!response.ok) {
+          throw new Error(data.message || 'Product not found');
+        }
+        if (cancelled) return;
+
+        setProduct(data);
+        setActiveImageIdx(0);
+        setImgErrorMap({});
+        setQuantity(1);
+        setSelectedSize(data.category === 'fashion' ? 'M' : 'Standard');
+
+        try {
+          const relRes = await fetch(
+            `/api/products?category=${encodeURIComponent(data.category || '')}&pageNumber=1`
+          );
+          if (relRes.ok && !cancelled) {
+            const relData = await relRes.json();
+            const others = (relData.products || [])
+              .filter((item) => item._id !== data._id)
+              .slice(0, 4);
+            setRelatedProducts(others);
+          }
+        } catch {
+          if (!cancelled) setRelatedProducts([]);
         }
       } catch (error) {
-        console.error('Failed to fetch product:', error);
+        if (!cancelled) {
+          setFetchError(error?.message || 'Unable to load product details.');
+          setProduct(null);
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     };
 
-    fetchSingleProduct();
+    loadProduct();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
+  const refreshAfterReview = useCallback(async () => {
+    try {
+      const response = await fetch(`/api/products/${id}`);
+      if (response.ok) {
+        const data = await response.json();
+        setProduct(data);
+      }
+    } catch {
+      // Keep current product state if refresh fails
+    }
   }, [id]);
 
   if (loading) {
-    return <div style={{ padding: '100px', textAlign: 'center' }}><h2>Loading Product...</h2></div>;
+    return (
+      <div className="moises-pdp">
+        <div className="moises-pdp__shell">
+          <div className="moises-pdp__grid">
+            <LoadingSkeleton variant="card" count={1} />
+            <LoadingSkeleton variant="card" count={1} />
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (!product) {
-    return <div style={{ padding: '100px', textAlign: 'center' }}><h2>Product not found!</h2><Link to="/shop">Return to Shop</Link></div>;
+    return (
+      <div className="moises-pdp">
+        <div className="moises-pdp__shell">
+          <EmptyState
+            icon={<PackageSearch size={26} strokeWidth={1.6} />}
+            title="Piece Not Found"
+            description={fetchError || 'This item may have been archived or moved.'}
+            action={
+              <Button variant="primary" size="md" onClick={() => navigate('/shop')}>
+                Return to Collection
+              </Button>
+            }
+          />
+        </div>
+      </div>
+    );
   }
 
+  const images = Array.isArray(product.images) && product.images.length > 0 ? product.images : [];
+  const currentImg = images[activeImageIdx] || images[0] || '';
+  const hasCurrentImgError = Boolean(imgErrorMap[activeImageIdx]);
+
   const inWishlist = wishlistItems.some((item) => item._id === product._id);
+  const isFashion = product.category === 'fashion';
+  const isOutOfStock = product.stock === 0;
+  const maxStock = Math.max(1, product.stock || 1);
+
+  const originalPrice = Number(product.originalPrice || product.compareAtPrice || 0);
+  const currentPrice = Number(product.price || 0);
+  const computedDiscount =
+    product.discountPercentage > 0
+      ? Math.round(product.discountPercentage)
+      : originalPrice > currentPrice && currentPrice > 0
+        ? Math.round(((originalPrice - currentPrice) / originalPrice) * 100)
+        : 0;
+
+  const stockLabel = isOutOfStock
+    ? 'Sold Out'
+    : product.stock <= 5
+      ? `Only ${product.stock} left in stock`
+      : 'In Stock · Ready to Ship';
 
   const handleAddToCart = () => {
-    dispatch(addToCart({ ...product, cartQuantity: quantity, size: selectedSize }));
+    if (isOutOfStock) return;
+    const chosenSize = isFashion ? selectedSize : 'Standard';
+    dispatch(addToCart({ ...product, cartQuantity: quantity, size: chosenSize }));
+    toast.success(
+      `${quantity} × ${product.name}${isFashion ? ` (${chosenSize})` : ''} added to bag`
+    );
+    setAddedFeedback(true);
+    setTimeout(() => setAddedFeedback(false), 2600);
   };
 
   const handleToggleWishlist = () => {
+    if (!userInfo) {
+      toast.info('Please log in to save items to your wishlist.');
+      navigate('/login');
+      return;
+    }
     if (inWishlist) {
       dispatch(removeFromCloudWishlist(product));
+      toast.info('Removed from wishlist');
     } else {
-      dispatch(addToCloudWishlist(product)); 
+      dispatch(addToCloudWishlist(product));
+      toast.success('Saved to wishlist');
+    }
+  };
+
+  const handleCycleImage = (dir) => {
+    if (images.length <= 1) return;
+    setActiveImageIdx((prev) => (prev + dir + images.length) % images.length);
+  };
+
+  const handleJumpToReviews = () => {
+    setActiveTab('reviews');
+    if (tabsRef.current) {
+      scrollToAnchor('#pdp-tabs');
     }
   };
 
   return (
-    <div className="product-details-wrapper bg-gradient-sunrise" style={{ minHeight: '100vh', padding: '40px 5%' }}>
-      <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
-        
-        {/* Main Grid */}
-        <div className="details-grid glass-panel" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '50px', padding: '40px', borderRadius: '20px', marginBottom: '40px' }}>
-          
-          <div className="gallery-container">
-            <div style={{ position: 'relative', marginBottom: '20px' }}>
-              <img src={product.images[0]} alt={product.name} style={{ width: '100%', height: 'auto', maxHeight: '700px', objectFit: 'contain', borderRadius: '12px' }} />
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '15px' }}>
-              {[1, 2, 3, 4].map((num) => (
-                <img key={num} src={product.images[0]} alt={`Thumbnail ${num}`} style={{ width: '100%', height: '100px', objectFit: 'cover', borderRadius: '8px', cursor: 'pointer', border: num === 1 ? '2px solid #111' : 'none', opacity: num === 1 ? '1' : '0.6' }} />
-              ))}
-            </div>
-          </div>
+    <div className="moises-pdp">
+      <div className="moises-pdp__shell">
+        {/* Clean Unboxed Breadcrumb */}
+        <nav className="moises-pdp__breadcrumb" aria-label="Breadcrumb">
+          <Link to="/">Home</Link>
+          <span aria-hidden="true">/</span>
+          <Link to="/shop">Shop</Link>
+          <span aria-hidden="true">/</span>
+          <Link to={`/${product.category || 'shop'}`} className="is-capitalize">
+            {product.category}
+          </Link>
+          <span aria-hidden="true">/</span>
+          <span className="is-current">{product.name}</span>
+        </nav>
 
-          <div className="info-container" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-            <p style={{ textTransform: 'capitalize', color: '#666', fontSize: '13px', marginBottom: '5px' }}>{product.category}</p>
-            <h1 style={{ fontSize: '36px', fontFamily: 'var(--font-heading)', margin: '0 0 10px 0' }}>{product.name}</h1>
-            
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px', fontSize: '14px', color: '#555' }}>
-              <span style={{ color: '#F59E0B', letterSpacing: '2px' }}>★★★★★</span> {product.ratings?.toFixed(1) || '0.0'} ({product.numReviews} Reviews)
-            </div>
-            
-            <h2 style={{ fontSize: '28px', color: '#111', fontWeight: '600', margin: '0 0 25px 0' }}>₹{product.price.toLocaleString()}</h2>
-            
-            <p style={{ color: '#555', lineHeight: '1.6', marginBottom: '35px', fontSize: '15px' }}>
-              {product.description}
-            </p>
-
-            <div style={{ marginBottom: '35px' }}>
-              <p style={{ fontWeight: '600', marginBottom: '15px' }}>{product.category === 'fashion' ? 'Size:' : 'Volume:'}</p>
-              {product.category === 'fashion' ? (
-                <div style={{ display: 'flex', gap: '10px' }}>
-                  {['S', 'M', 'L', 'XL', 'XXL'].map((size) => (
-                    <button key={size} onClick={() => setSelectedSize(size)} style={{ padding: '10px 15px', borderRadius: '4px', cursor: 'pointer', background: selectedSize === size ? '#D1A354' : 'transparent', color: selectedSize === size ? '#fff' : '#111', border: '1px solid #ccc', fontWeight: '500', transition: 'all 0.2s' }}>{size}</button>
-                  ))}
-                </div>
+        {/* Contiguous 2-Column PDP Split: Sticky Gallery Left + Purchase Module Right */}
+        <div className="moises-pdp__grid">
+          {/* LEFT: Gallery */}
+          <div className="moises-pdp__gallery">
+            <div className="moises-pdp__stage">
+              {currentImg && !hasCurrentImgError ? (
+                <img
+                  src={currentImg}
+                  alt={product.name}
+                  referrerPolicy="no-referrer"
+                  onError={() =>
+                    setImgErrorMap((prev) => ({ ...prev, [activeImageIdx]: true }))
+                  }
+                  className="moises-pdp__main-img"
+                  onClick={() => setLightboxOpen(true)}
+                />
               ) : (
-                <div style={{ padding: '10px 20px', border: '1px solid #ddd', display: 'inline-block', borderRadius: '4px', fontWeight: '500', background: '#f9f9f9' }}>Standard</div>
+                <div className="moises-product-card__fallback" aria-label={product.name}>
+                  <span className="moises-product-card__fallback-cat">{product.category}</span>
+                  <span className="moises-product-card__fallback-title">{product.name}</span>
+                </div>
+              )}
+
+              {computedDiscount > 0 && (
+                <div className="moises-pdp__badge">
+                  <Badge tone="charcoal">-{computedDiscount}%</Badge>
+                </div>
+              )}
+
+              {currentImg && !hasCurrentImgError && (
+                <button
+                  type="button"
+                  aria-label="Enlarge product image"
+                  onClick={() => setLightboxOpen(true)}
+                  className="moises-pdp__zoom-btn"
+                >
+                  <Maximize2 size={16} strokeWidth={1.75} />
+                </button>
+              )}
+
+              {images.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Previous image"
+                    onClick={() => handleCycleImage(-1)}
+                    className="moises-pdp__nav-arrow is-prev"
+                  >
+                    <ChevronLeft size={18} strokeWidth={1.75} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Next image"
+                    onClick={() => handleCycleImage(1)}
+                    className="moises-pdp__nav-arrow is-next"
+                  >
+                    <ChevronRight size={18} strokeWidth={1.75} />
+                  </button>
+                </>
               )}
             </div>
 
-            <div style={{ display: 'flex', gap: '15px', alignItems: 'center' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '15px', border: '1px solid #ddd', padding: '12px 20px', borderRadius: '4px', background: '#fff' }}>
-                <button onClick={() => setQuantity(Math.max(1, quantity - 1))} style={{ border: 'none', background: 'none', cursor: 'pointer' }}><Minus size={16} /></button>
-                <span style={{ fontWeight: '600', width: '20px', textAlign: 'center' }}>{quantity}</span>
-                <button onClick={() => setQuantity(Math.max(1, Math.min(quantity + 1, product.stock)))} style={{ border: 'none', background: 'none', cursor: 'pointer' }}><Plus size={16} /></button>
-              </div>
-
-              <button className="push-btn" onClick={handleAddToCart} style={{ flex: 1, margin: 0 }} disabled={product.stock === 0}>
-                <span className="button_top" style={{ padding: '14px', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '10px' }}>
-                  <ShoppingBag size={18} /> {product.stock > 0 ? 'Add To Cart' : 'Out of Stock'}
-                </span>
-              </button>
-
-              <div className="tooltip">
-                <button 
-                  type="button" 
-                  aria-label="trigger" 
-                  className={`sizer trigger ${inWishlist ? 'active' : ''}`} 
-                  onClick={handleToggleWishlist}
-                  style={{ color: inWishlist ? '#ef4444' : 'currentColor' }} 
-                >
-                  <svg 
-                    xmlns="http://www.w3.org/2000/svg" 
-                    className="sizer heart" 
-                    viewBox="0 0 256 256" 
-                    strokeWidth="0" 
-                    fill="currentColor" 
-                    stroke="currentColor"
+            {images.length > 1 && (
+              <div className="moises-pdp__thumbs" role="tablist" aria-label="Product gallery views">
+                {images.map((imgUrl, idx) => (
+                  <button
+                    key={`${imgUrl}-${idx}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeImageIdx === idx}
+                    aria-label={`View angle ${idx + 1}`}
+                    onClick={() => setActiveImageIdx(idx)}
+                    className={`moises-pdp__thumb-btn ${activeImageIdx === idx ? 'is-active' : ''}`}
                   >
-                    <path 
-                      className="fill" 
-                      style={{ 
-                        opacity: inWishlist ? 1 : 0.2, 
-                        fill: inWishlist ? '#ef4444' : 'currentColor' 
-                      }} 
-                      d="M232,102c0,66-104,122-104,122S24,168,24,102A54,54,0,0,1,78,48c22.59,0,41.94,12.31,50,32,8.06-19.69,27.41-32,50-32A54,54,0,0,1,232,102Z"
-                    ></path>
-                    <path 
-                      style={{ fill: inWishlist ? '#ef4444' : 'currentColor' }} 
-                      d="M178,40c-20.65,0-38.73,8.88-50,23.89C116.73,48.88,98.65,40,78,40a62.07,62.07,0,0,0-62,62c0,70,103.79,126.66,108.21,129a8,8,0,0,0,7.58,0C136.21,228.66,240,172,240,102A62.07,62.07,0,0,0,178,40ZM128,214.8C109.74,204.16,32,155.69,32,102A46.06,46.06,0,0,1,78,56c19.45,0,35.78,10.36,42.6,27a8,8,0,0,0,14.8,0c6.82-16.67,23.15-27,42.6-27a46.06,46.06,0,0,1,46,46C224,155.61,146.24,204.15,128,214.8Z"
-                    ></path>
-                  </svg>
-                  <svg className="sizer checkround" viewBox="0 0 44 44">
-                    <path transform="translate(-2.000000, -2.000000)" d="M 39.7428882,11.5937758 C35.2809627,6.53125861 30.0333333,4 24,4 C12.95,4 4,12.95 4,24 C4,35.05 12.95,44 24,44 C35.05,44 44,35.05 44,24 C44,19.3 42.5809627,15.1645919 39.7428882,11.5937758"></path>
-                  </svg>
-                </button>
-                <div className="content">{inWishlist ? 'Remove from Wishlist' : 'Add to Wishlist'}</div>
+                    <img
+                      src={imgUrl}
+                      alt={`${product.name} thumbnail ${idx + 1}`}
+                      referrerPolicy="no-referrer"
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* RIGHT: Contiguous Purchase Module */}
+          <div className="moises-pdp__info">
+            <div className="moises-pdp__meta-line">
+              <span className="is-capitalize">{product.category}</span>
+              <span aria-hidden="true">·</span>
+              <span className={isOutOfStock ? 'is-danger' : 'is-available'}>
+                {stockLabel}
+              </span>
+            </div>
+
+            <h1 className="moises-pdp__title">{product.name}</h1>
+
+            <div className="moises-pdp__price-rating">
+              <div className="moises-pdp__price-block">
+                <span className="moises-pdp__price tabular-nums">
+                  ₹{currentPrice.toLocaleString()}
+                </span>
+                {originalPrice > currentPrice && (
+                  <span className="moises-pdp__compare tabular-nums">
+                    ₹{originalPrice.toLocaleString()}
+                  </span>
+                )}
               </div>
 
+              <button
+                type="button"
+                onClick={handleJumpToReviews}
+                className="moises-pdp__rating-link tabular-nums"
+              >
+                <Star size={14} fill="#C69749" stroke="#C69749" />
+                <span>{Number(product.ratings || 0).toFixed(1)}</span>
+                <span className="is-muted">({product.numReviews || 0} reviews)</span>
+              </button>
+            </div>
+
+            <p className="moises-pdp__description">{product.description}</p>
+
+            {/* Variant / Size Selection */}
+            <div className="moises-pdp__variants">
+              <div className="moises-pdp__variant-header">
+                <span>{isFashion ? 'Select Size' : 'Edition / Volume'}</span>
+                <span className="moises-pdp__variant-selected">
+                  {isFashion ? selectedSize : 'Standard'}
+                </span>
+              </div>
+
+              {isFashion ? (
+                <div className="moises-pdp__size-grid" role="group" aria-label="Select size">
+                  {FASHION_SIZES.map((size) => (
+                    <button
+                      key={size}
+                      type="button"
+                      aria-pressed={selectedSize === size}
+                      onClick={() => setSelectedSize(size)}
+                      className={`moises-pdp__size-btn ${selectedSize === size ? 'is-active' : ''}`}
+                    >
+                      {size}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="moises-pdp__size-grid">
+                  <button type="button" aria-pressed="true" className="moises-pdp__size-btn is-active">
+                    Standard Atelier Size
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Quantity Stepper + Primary Buy CTA + Wishlist */}
+            <div className="moises-pdp__purchase-row">
+              <div className="moises-pdp__qty" role="group" aria-label="Quantity">
+                <button
+                  type="button"
+                  aria-label="Decrease quantity"
+                  disabled={quantity <= 1 || isOutOfStock}
+                  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                  className="moises-pdp__qty-btn"
+                >
+                  <Minus size={15} />
+                </button>
+                <span className="moises-pdp__qty-val tabular-nums">{quantity}</span>
+                <button
+                  type="button"
+                  aria-label="Increase quantity"
+                  disabled={quantity >= maxStock || isOutOfStock}
+                  onClick={() => setQuantity((q) => Math.min(maxStock, q + 1))}
+                  className="moises-pdp__qty-btn"
+                >
+                  <Plus size={15} />
+                </button>
+              </div>
+
+              <Button
+                variant="primary"
+                size="lg"
+                fullWidth
+                disabled={isOutOfStock}
+                onClick={handleAddToCart}
+                leftIcon={<ShoppingBag size={17} strokeWidth={1.75} />}
+                className="moises-pdp__add-btn"
+              >
+                {isOutOfStock
+                  ? 'Out of Stock'
+                  : addedFeedback
+                    ? 'Added to Bag'
+                    : `Add to Bag · ₹${(currentPrice * quantity).toLocaleString()}`}
+              </Button>
+
+              <IconButton
+                size="lg"
+                active={inWishlist}
+                aria-label={inWishlist ? 'Remove from wishlist' : 'Save to wishlist'}
+                onClick={handleToggleWishlist}
+                className="moises-pdp__wish-btn"
+              >
+                <Heart size={18} fill={inWishlist ? 'currentColor' : 'none'} strokeWidth={1.75} />
+              </IconButton>
+            </div>
+
+            {addedFeedback && (
+              <div className="moises-pdp__post-add">
+                <span>Item added to your shopping bag.</span>
+                <Link to="/cart" className="moises-pdp__view-bag">
+                  <span>View Bag</span>
+                  <ArrowRight size={14} />
+                </Link>
+              </div>
+            )}
+
+            {/* Atelier Service Guarantees */}
+            <div className="moises-pdp__assurances">
+              <div className="moises-pdp__assurance-item">
+                <Truck size={16} strokeWidth={1.75} />
+                <span>Complimentary shipping over ₹999 · Dispatches within 24h</span>
+              </div>
+              <div className="moises-pdp__assurance-item">
+                <RotateCcw size={16} strokeWidth={1.75} />
+                <span>14-day effortless returns & size exchanges</span>
+              </div>
+              <div className="moises-pdp__assurance-item">
+                <ShieldCheck size={16} strokeWidth={1.75} />
+                <span>Verified Moises craftsmanship & secure checkout</span>
+              </div>
             </div>
           </div>
         </div>
 
-        {/* TABS SECTION */}
-        <div style={{ background: '#fff', padding: '40px', borderRadius: '16px', boxShadow: '0 4px 20px rgba(0,0,0,0.03)' }}>
-          <div style={{ display: 'flex', gap: '30px', borderBottom: '1px solid #eee', paddingBottom: '15px', marginBottom: '30px' }}>
-            {['description', 'additional information', 'reviews'].map((tab) => (
-              <button 
-                key={tab} 
-                onClick={() => setActiveTab(tab)}
-                style={{ background: 'none', border: 'none', fontSize: '16px', textTransform: 'capitalize', cursor: 'pointer', fontWeight: activeTab === tab ? '600' : '400', color: activeTab === tab ? '#111' : '#888', position: 'relative' }}
+        {/* Editorial Details & Reviews Tabs */}
+        <section id="pdp-tabs" ref={tabsRef} className="moises-pdp__tabs-panel">
+          <div className="moises-pdp__tab-list" role="tablist" aria-label="Product details tabs">
+            {[
+              { id: 'description', label: 'Details & Story' },
+              { id: 'specifications', label: 'Specifications & Care' },
+              { id: 'reviews', label: `Reviews (${product.numReviews || 0})` },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`moises-pdp__tab-btn ${activeTab === tab.id ? 'is-active' : ''}`}
               >
-                {tab}
-                {activeTab === tab && <div style={{ position: 'absolute', bottom: '-16px', left: 0, right: 0, height: '2px', background: '#111' }} />}
+                {tab.label}
               </button>
             ))}
           </div>
 
-          <div style={{ color: '#555', lineHeight: '1.8' }}>
+          <div className="moises-pdp__tab-content">
             {activeTab === 'description' && (
-              <p>{product.description}</p>
+              <div className="moises-pdp__prose">
+                <p>{product.description}</p>
+              </div>
             )}
-            {activeTab === 'additional information' && (
-              <ul style={{ paddingLeft: '20px' }}>
-                <li><strong>Stock Status:</strong> {product.stock > 0 ? `${product.stock} units available` : 'Out of Stock'}</li>
-                <li><strong>Category:</strong> <span style={{ textTransform: 'capitalize' }}>{product.category}</span></li>
-                <li><strong>Shipping:</strong> Usually ships within 24 hours</li>
-              </ul>
+
+            {activeTab === 'specifications' && (
+              <dl className="moises-pdp__specs">
+                <div className="moises-pdp__spec-row">
+                  <dt>Category</dt>
+                  <dd className="is-capitalize">{product.category}</dd>
+                </div>
+                <div className="moises-pdp__spec-row">
+                  <dt>Availability</dt>
+                  <dd>{isOutOfStock ? 'Currently Sold Out' : `${product.stock} units in atelier stock`}</dd>
+                </div>
+                <div className="moises-pdp__spec-row">
+                  <dt>{isFashion ? 'Sizing Range' : 'Format'}</dt>
+                  <dd>{isFashion ? 'S, M, L, XL, XXL (True to tailored fit)' : 'Full Atelier Retail Size'}</dd>
+                </div>
+                <div className="moises-pdp__spec-row">
+                  <dt>Dispatch</dt>
+                  <dd>Ships within 24 business hours in recyclable archival packaging</dd>
+                </div>
+              </dl>
             )}
-            
-            {/* 👉 2. THE REVIEWS INJECTION */}
+
             {activeTab === 'reviews' && (
-              <ProductReviews product={product} /> 
+              <ProductReviews product={product} onReviewSubmitted={refreshAfterReview} />
             )}
           </div>
-        </div>
+        </section>
 
+        {/* Related Products */}
+        {relatedProducts.length > 0 && (
+          <section className="moises-pdp__related" aria-label="Related products">
+            <SectionHeading
+              eyebrow="Curated Pairings"
+              title="You May Also Like"
+              action={
+                <Link to={`/${product.category || 'shop'}`} className="moises-section__link">
+                  <span>View Category</span>
+                  <ArrowRight size={15} className="moises-cta-arrow" />
+                </Link>
+              }
+            />
+            <div className="moises-pdp__related-grid">
+              {relatedProducts.map((item) => (
+                <ProductCard key={item._id} product={item} />
+              ))}
+            </div>
+          </section>
+        )}
       </div>
+
+      {/* Mobile Compact Sticky Purchase Bar (<= 15% viewport height) */}
+      <div className="moises-pdp__mobile-bar">
+        <div className="moises-pdp__mobile-meta">
+          <span className="moises-pdp__mobile-name">{product.name}</span>
+          <span className="moises-pdp__mobile-price tabular-nums">
+            ₹{currentPrice.toLocaleString()}
+          </span>
+        </div>
+        <Button
+          variant="primary"
+          size="md"
+          disabled={isOutOfStock}
+          onClick={handleAddToCart}
+          leftIcon={<ShoppingBag size={15} />}
+        >
+          {isOutOfStock ? 'Sold Out' : 'Add to Bag'}
+        </Button>
+      </div>
+
+      {/* Fullscreen Image Lightbox Modal */}
+      <Modal
+        isOpen={lightboxOpen}
+        onClose={() => setLightboxOpen(false)}
+        title={product.name}
+        size="lg"
+      >
+        <div className="moises-pdp__lightbox">
+          {currentImg && (
+            <img
+              src={currentImg}
+              alt={product.name}
+              referrerPolicy="no-referrer"
+              className="moises-pdp__lightbox-img"
+            />
+          )}
+        </div>
+      </Modal>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux'; // 👉 ADDED useSelector
 import { addToCart } from '../redux/cartSlice';
@@ -34,7 +34,13 @@ const AiStylist = () => {
 
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [prevStorageKey, setPrevStorageKey] = useState(storageKey);
   const [messages, setMessages] = useState(() => getInitialMessages(storageKey));
+
+  if (prevStorageKey !== storageKey) {
+    setPrevStorageKey(storageKey);
+    setMessages(getInitialMessages(storageKey));
+  }
 
   const starterChips = [
     "Recommend a glowing skincare routine",
@@ -42,11 +48,6 @@ const AiStylist = () => {
     "Suggest a trendy streetwear look",
     "I need professional office wear"
   ];
-
-  // 👉 PRIVACY FIX 3: Instantly update the chat UI if the user logs in or logs out
-  useEffect(() => {
-    setMessages(getInitialMessages(storageKey));
-  }, [storageKey, getInitialMessages]);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -84,7 +85,7 @@ const AiStylist = () => {
     setLoading(true);
 
     try {
-      const response = await fetch('https://moises-backend-1p7d.onrender.com/api/ai-stylist', {
+      const response = await fetch('/api/ai-stylist', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ 
@@ -101,7 +102,7 @@ const AiStylist = () => {
         suggestedProducts: data.suggestedProducts
       }]);
 
-    } catch (error) {
+    } catch {
       setMessages(prev => [...prev, { role: 'ai', text: "I'm sorry, my styling servers are currently experiencing a massive surge of traffic! Please give me just a moment and try asking again." }]);
     } finally {
       setLoading(false);

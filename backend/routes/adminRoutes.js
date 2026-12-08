@@ -1,8 +1,10 @@
 import express from 'express';
-import { getAdminStats } from '../controllers/adminController.js';
+import { getAdminStats, getAdminOverview } from '../controllers/adminController.js';
+import { protect, admin } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
-router.get('/stats', getAdminStats);
+router.get('/stats', protect, admin, getAdminStats);
+router.get('/overview', protect, admin, getAdminOverview);
 
 export default router;

@@ -6,6 +6,7 @@ import {
   updateProduct,
   deleteProduct,
   createProductReview,
+  deleteProductReview,
 } from '../controllers/productController.js';
 import { protect, admin } from '../middleware/authMiddleware.js'; // 👉 Ensure 'admin' is imported!
 
@@ -20,6 +21,9 @@ router.route('/')
 // This goes ABOVE the /:id route for safety!
 router.route('/:id/reviews')
   .post(protect, createProductReview); // 👉 SECURED: Any logged-in user can review
+
+router.route('/:id/reviews/:reviewId')
+  .delete(protect, admin, deleteProductReview);
 
 // Param route: /api/products/:id
 router.route('/:id')

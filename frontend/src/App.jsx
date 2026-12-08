@@ -1,12 +1,11 @@
 import ProtectedRoute from './components/ProtectedRoute';
-import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import Checkout from './components/Checkout';
 import Wishlist from './components/Wishlist';
 import Home from './components/Home';
 import Account from './components/Account'; 
 import ProductList from './components/ProductList';
-import { Routes, Route } from 'react-router-dom';
+import { Routes, Route, useLocation } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import OrderSuccessPage from './components/OrderSuccessPage';
@@ -23,18 +22,21 @@ import AdminDashboard from './admin/AdminDashboard';
 
 // 👉 1. IMPORT YOUR NEW AI STYLIST COMPONENT
 import AiStylist from './components/AiStylist';
+import { useLenisScroll } from './hooks/useLenisScroll';
+import { AppToastContainer } from './components/ui';
 
 function App() {
+  useLenisScroll();
+  const location = useLocation();
+  const isAdminRoute = location.pathname.startsWith('/admin');
+
   return (
     <div>
-      <ToastContainer position="top-right" autoClose={3000} theme="dark" />
-      {/* 1. Paste the ScrollToTop component right here! */}
+      <AppToastContainer />
       <ScrollToTop />
-      {/* Navbar stays OUTSIDE the Routes so it appears on every page */}
-      <Navbar />
-      
+      {!isAdminRoute && <Navbar />}
+
       <main>
-        {/* The Routes act as a switchboard, showing components based on the URL */}
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/product/:id" element={<ProductDetails />} />
@@ -44,26 +46,21 @@ function App() {
           <Route path="/shop" element={<ProductList category="all" />} />
           <Route path="/fashion" element={<ProductList category="fashion" />} />
           <Route path="/beauty" element={<ProductList category="beauty" />} />
-          
-          {/* 👉 2. ADD THE AI STYLIST ROUTE */}
+
           <Route path="/ai-stylist" element={<AiStylist />} />
-          
-          {/* YOUR LOGGED-IN CUSTOMER ROUTES */}
+
           <Route path="/account" element={<ProtectedRoute><Account /></ProtectedRoute>} />
           <Route path="/wishlist" element={<ProtectedRoute><Wishlist /></ProtectedRoute>} />
           <Route path="/checkout" element={<ProtectedRoute><Checkout /></ProtectedRoute>} />
           <Route path="/order-success" element={<OrderSuccessPage />} />
 
-          {/* 👉 THE NEW ADMIN-ONLY ROUTE BLOCK */}
           <Route element={<AdminRoute />}>
             <Route path="/admin" element={<AdminDashboard />} />
           </Route>
-          
         </Routes>
       </main>
 
-      {/* Footer also stays OUTSIDE the Routes */}
-      <Footer />
+      {!isAdminRoute && <Footer />}
     </div>
   );
 }

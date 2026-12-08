@@ -1,14 +1,18 @@
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
+import { getLenisInstance } from '../hooks/useLenisScroll';
 
 export default function ScrollToTop() {
   const { pathname } = useLocation();
 
   useEffect(() => {
-    // Whenever the pathname (URL) changes, snap the window to the top left (0, 0)
-    window.scrollTo(0, 0);
+    const lenis = getLenisInstance();
+    if (lenis) {
+      lenis.scrollTo(0, { immediate: true });
+    } else {
+      window.scrollTo(0, 0);
+    }
   }, [pathname]);
 
-  // This component doesn't render any visible UI, it just works in the background
-  return null; 
+  return null;
 }
