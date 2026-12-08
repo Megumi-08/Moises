@@ -1,5 +1,3 @@
-import React from 'react';
-
 const Loader = ({ text = "Loading..." }) => {
   return (
     <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%', width: '100%', padding: '50px 0' }}>

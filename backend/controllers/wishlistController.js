@@ -1,18 +1,29 @@
 import Wishlist from '../models/Wishlist.js';
+import { isDbConnected, mockProducts, mockWishlists } from '../mockStore.js';
+
+const getPopulatedMockWishlist = (userId) => {
+  const ids = mockWishlists.get(userId) || [];
+  const products = ids
+    .map((id) => mockProducts.find((p) => p._id === String(id)))
+    .filter(Boolean);
+  return { user: userId, products };
+};
 
 // @desc    Get user's wishlist
 // @route   GET /api/wishlist
 // @access  Private
 export const getWishlist = async (req, res) => {
   try {
-    // Find the wishlist belonging to the logged-in user and populate the actual product data
+    if (!isDbConnected()) {
+      return res.status(200).json(getPopulatedMockWishlist(req.user._id));
+    }
+
     const wishlist = await Wishlist.findOne({ user: req.user._id }).populate('products');
-    
+
     if (!wishlist) {
-      // If the user hasn't wishlisted anything yet, return an empty array
       return res.status(200).json({ products: [] });
     }
-    
+
     res.status(200).json(wishlist);
   } catch (error) {
     res.status(500).json({ message: 'Server error while fetching wishlist', error: error.message });
@@ -25,23 +36,30 @@ export const getWishlist = async (req, res) => {
 export const addToWishlist = async (req, res) => {
   try {
     const { productId } = req.params;
+
+    if (!isDbConnected()) {
+      const list = mockWishlists.get(req.user._id) || [];
+      if (!list.includes(productId)) {
+        list.push(productId);
+        mockWishlists.set(req.user._id, list);
+      }
+      return res.status(200).json(getPopulatedMockWishlist(req.user._id));
+    }
+
     let wishlist = await Wishlist.findOne({ user: req.user._id });
 
     if (wishlist) {
-      // If the wishlist exists, check if the product is already in it
       if (!wishlist.products.includes(productId)) {
         wishlist.products.push(productId);
         await wishlist.save();
       }
     } else {
-      // If it's their first time, create a brand new wishlist document
       wishlist = await Wishlist.create({
         user: req.user._id,
-        products: [productId]
+        products: [productId],
       });
     }
 
-    // Return the updated, fully populated wishlist back to the frontend
     const updatedWishlist = await Wishlist.findOne({ user: req.user._id }).populate('products');
     res.status(200).json(updatedWishlist);
   } catch (error) {
@@ -55,17 +73,25 @@ export const addToWishlist = async (req, res) => {
 export const removeFromWishlist = async (req, res) => {
   try {
     const { productId } = req.params;
+
+    if (!isDbConnected()) {
+      const list = mockWishlists.get(req.user._id) || [];
+      mockWishlists.set(
+        req.user._id,
+        list.filter((id) => String(id) !== String(productId))
+      );
+      return res.status(200).json(getPopulatedMockWishlist(req.user._id));
+    }
+
     const wishlist = await Wishlist.findOne({ user: req.user._id });
 
     if (wishlist) {
-      // Filter out the specific product ID
       wishlist.products = wishlist.products.filter(
         (id) => id.toString() !== productId
       );
       await wishlist.save();
     }
 
-    // Return the updated, fully populated wishlist
     const updatedWishlist = await Wishlist.findOne({ user: req.user._id }).populate('products');
     res.status(200).json(updatedWishlist);
   } catch (error) {

@@ -1,14 +1,41 @@
 import Product from '../models/Product.js';
+import { isDbConnected, mockProducts, nextMockId } from '../mockStore.js';
 
 // @desc    Fetch all products (with search, filter, pagination)
 // @route   GET /api/products
 // @access  Public
 export const getProducts = async (req, res) => {
   try {
-    const pageSize = 12; 
+    const pageSize = 12;
     const page = Number(req.query.pageNumber) || 1;
 
-    // 👉 THE UPGRADE: Multi-Field Smart Search!
+    if (!isDbConnected()) {
+      const kw = (req.query.keyword || '').trim().toLowerCase();
+      const cat = req.query.category || '';
+
+      const filtered = mockProducts.filter((p) => {
+        if (cat && p.category !== cat) return false;
+        if (kw) {
+          return (
+            p.name.toLowerCase().includes(kw) ||
+            p.description.toLowerCase().includes(kw) ||
+            p.category.toLowerCase().includes(kw)
+          );
+        }
+        return true;
+      });
+
+      const count = filtered.length;
+      const products = filtered.slice(pageSize * (page - 1), pageSize * page);
+
+      return res.json({
+        products,
+        page,
+        pages: Math.max(1, Math.ceil(count / pageSize)),
+        totalProducts: count,
+      });
+    }
+
     const keyword = req.query.keyword
       ? {
           $or: [
@@ -19,7 +46,6 @@ export const getProducts = async (req, res) => {
         }
       : {};
 
-    // Category filter (Exact match if clicked from the sidebar)
     const category = req.query.category ? { category: req.query.category } : {};
 
     const count = await Product.countDocuments({ ...keyword, ...category });
@@ -44,6 +70,12 @@ export const getProducts = async (req, res) => {
 // @access  Public
 export const getProductById = async (req, res) => {
   try {
+    if (!isDbConnected()) {
+      const product = mockProducts.find((p) => p._id === req.params.id);
+      if (product) return res.json(product);
+      return res.status(404).json({ message: 'Product not found' });
+    }
+
     const product = await Product.findById(req.params.id);
 
     if (product) {
@@ -62,6 +94,25 @@ export const getProductById = async (req, res) => {
 export const createProduct = async (req, res) => {
   try {
     const { name, description, price, category, images, stock } = req.body;
+
+    if (!isDbConnected()) {
+      const created = {
+        _id: nextMockId(),
+        name,
+        description,
+        price: Number(price) || 0,
+        category,
+        images: Array.isArray(images) ? images : [images],
+        stock: Number(stock) || 0,
+        ratings: 0,
+        numReviews: 0,
+        reviews: [],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      mockProducts.unshift(created);
+      return res.status(201).json(created);
+    }
 
     const product = new Product({
       name,
@@ -85,6 +136,20 @@ export const createProduct = async (req, res) => {
 export const updateProduct = async (req, res) => {
   try {
     const { name, description, price, category, images, stock } = req.body;
+
+    if (!isDbConnected()) {
+      const product = mockProducts.find((p) => p._id === req.params.id);
+      if (!product) return res.status(404).json({ message: 'Product not found' });
+      product.name = name || product.name;
+      product.description = description || product.description;
+      product.price = price !== undefined ? price : product.price;
+      product.category = category || product.category;
+      product.images = images || product.images;
+      product.stock = stock !== undefined ? stock : product.stock;
+      product.updatedAt = new Date().toISOString();
+      return res.json(product);
+    }
+
     const product = await Product.findById(req.params.id);
 
     if (product) {
@@ -110,6 +175,13 @@ export const updateProduct = async (req, res) => {
 // @access  Admin
 export const deleteProduct = async (req, res) => {
   try {
+    if (!isDbConnected()) {
+      const idx = mockProducts.findIndex((p) => p._id === req.params.id);
+      if (idx === -1) return res.status(404).json({ message: 'Product not found' });
+      mockProducts.splice(idx, 1);
+      return res.json({ message: 'Product deleted successfully' });
+    }
+
     const product = await Product.findById(req.params.id);
 
     if (product) {
@@ -129,10 +201,39 @@ export const deleteProduct = async (req, res) => {
 export const createProductReview = async (req, res) => {
   try {
     const { rating, comment, isAnonymous } = req.body;
+
+    if (!isDbConnected()) {
+      const product = mockProducts.find((p) => p._id === req.params.id);
+      if (!product) return res.status(404).json({ message: 'Product not found' });
+
+      const alreadyReviewed = product.reviews.find(
+        (r) => String(r.user) === String(req.user._id)
+      );
+      if (alreadyReviewed) {
+        return res.status(400).json({ message: 'You have already reviewed this product' });
+      }
+
+      const review = {
+        _id: nextMockId(),
+        name: isAnonymous ? 'Anonymous User' : req.user.name,
+        rating: Number(rating),
+        comment,
+        user: req.user._id,
+        createdAt: new Date().toISOString(),
+      };
+
+      product.reviews.push(review);
+      product.numReviews = product.reviews.length;
+      product.ratings =
+        product.reviews.reduce((acc, item) => item.rating + acc, 0) /
+        product.reviews.length;
+
+      return res.status(201).json({ message: 'Review added successfully' });
+    }
+
     const product = await Product.findById(req.params.id);
 
     if (product) {
-      // 1. Prevent spam: Check if the user already reviewed this product
       const alreadyReviewed = product.reviews.find(
         (r) => r.user.toString() === req.user._id.toString()
       );
@@ -141,7 +242,6 @@ export const createProductReview = async (req, res) => {
         return res.status(400).json({ message: 'You have already reviewed this product' });
       }
 
-      // 2. Build the review object matching your exact database schema
       const review = {
         name: isAnonymous ? 'Anonymous User' : req.user.name,
         rating: Number(rating),
@@ -149,13 +249,8 @@ export const createProductReview = async (req, res) => {
         user: req.user._id,
       };
 
-      // 3. Push the new review to the array
       product.reviews.push(review);
-
-      // 4. SMART MATH: Update the total number of reviews
       product.numReviews = product.reviews.length;
-
-      // 5. SMART MATH: Calculate the new average rating (Sum of all ratings / total reviews)
       product.ratings =
         product.reviews.reduce((acc, item) => item.rating + acc, 0) /
         product.reviews.length;
@@ -167,5 +262,52 @@ export const createProductReview = async (req, res) => {
     }
   } catch (error) {
     res.status(500).json({ message: 'Server Error: Could not add review' });
+  }
+};
+
+// @desc    Delete a review from a product
+// @route   DELETE /api/products/:id/reviews/:reviewId
+// @access  Admin
+export const deleteProductReview = async (req, res) => {
+  try {
+    const { id, reviewId } = req.params;
+
+    if (!isDbConnected()) {
+      const product = mockProducts.find((p) => p._id === id);
+      if (!product) return res.status(404).json({ message: 'Product not found' });
+      const idx = product.reviews.findIndex((r) => String(r._id) === String(reviewId));
+      if (idx === -1) return res.status(404).json({ message: 'Review not found' });
+      product.reviews.splice(idx, 1);
+      product.numReviews = product.reviews.length;
+      product.ratings =
+        product.numReviews > 0
+          ? product.reviews.reduce((acc, item) => acc + Number(item.rating || 0), 0) /
+            product.numReviews
+          : 0;
+      return res.json({ message: 'Review removed successfully' });
+    }
+
+    const product = await Product.findById(id);
+    if (!product) {
+      return res.status(404).json({ message: 'Product not found' });
+    }
+
+    const prevLen = product.reviews.length;
+    product.reviews = product.reviews.filter((r) => String(r._id) !== String(reviewId));
+    if (product.reviews.length === prevLen) {
+      return res.status(404).json({ message: 'Review not found' });
+    }
+
+    product.numReviews = product.reviews.length;
+    product.ratings =
+      product.numReviews > 0
+        ? product.reviews.reduce((acc, item) => acc + Number(item.rating || 0), 0) /
+          product.numReviews
+        : 0;
+
+    await product.save();
+    return res.json({ message: 'Review removed successfully' });
+  } catch (error) {
+    return res.status(500).json({ message: 'Server Error: Unable to delete review' });
   }
 };

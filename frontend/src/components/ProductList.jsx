@@ -1,182 +1,611 @@
-import React, { useState, useEffect } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import Loader from './Loader';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import {
+  SlidersHorizontal,
+  LayoutGrid,
+  Columns3,
+  List as ListIcon,
+  X,
+  PackageSearch,
+  ChevronLeft,
+  ChevronRight,
+  AlertCircle,
+} from 'lucide-react';
+import gsap from 'gsap';
+import ProductCard from './ProductCard';
+import SplitText from './reactbits/SplitText';
+import VantaBackground from './VantaBackground';
+import { getLenisInstance } from '../hooks/useLenisScroll';
+import {
+  LoadingSkeleton,
+  EmptyState,
+  Button,
+  SearchBar,
+  Drawer,
+} from './ui';
 
 function ProductList({ category }) {
   const [allProducts, setAllProducts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState('');
   const [totalPages, setTotalPages] = useState(1);
-  
+  const [totalProducts, setTotalProducts] = useState(0);
+
   const [searchParams, setSearchParams] = useSearchParams();
   const page = Number(searchParams.get('page')) || 1;
   const searchKeyword = searchParams.get('search') || '';
+  const [searchDraft, setSearchDraft] = useState(searchKeyword);
+  const [prevSearchKeyword, setPrevSearchKeyword] = useState(searchKeyword);
+  const [reloadTick, setReloadTick] = useState(0);
 
+  if (prevSearchKeyword !== searchKeyword) {
+    setPrevSearchKeyword(searchKeyword);
+    setSearchDraft(searchKeyword);
+  }
+
+  const [selectedSubCategory, setSelectedSubCategory] = useState('all');
+  const activeCategory = category === 'all' ? selectedSubCategory : category;
   const [minPrice, setMinPrice] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
   const [minRating, setMinRating] = useState(0);
+  const [inStockOnly, setInStockOnly] = useState(false);
+  const [sortBy, setSortBy] = useState('featured');
+  const [viewDensity, setViewDensity] = useState('3col'); // '3col' | '4col' | 'list'
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+
+  const gridRef = useRef(null);
 
   useEffect(() => {
-    const fetchProducts = async () => {
+    let cancelled = false;
+
+    const loadProducts = async () => {
+      await Promise.resolve();
+      if (cancelled) return;
+      setLoading(true);
+      setFetchError('');
+
       try {
-        setLoading(true);
-        let apiUrl = `https://moises-backend-1p7d.onrender.com/api/products?pageNumber=${page}`;
-        if (category !== 'all') {
-          apiUrl += `&category=${category}`;
+        let apiUrl = `/api/products?pageNumber=${page}`;
+        if (activeCategory !== 'all') {
+          apiUrl += `&category=${activeCategory}`;
         }
         if (searchKeyword) {
-          apiUrl += `&keyword=${searchKeyword}`;
+          apiUrl += `&keyword=${encodeURIComponent(searchKeyword)}`;
         }
 
         const response = await fetch(apiUrl);
+        if (!response.ok) {
+          throw new Error('Unable to load catalog right now.');
+        }
         const data = await response.json();
-        
-        setAllProducts(data.products); 
-        setTotalPages(data.pages);
-        setLoading(false);
+        if (cancelled) return;
+
+        setAllProducts(data.products || []);
+        setTotalPages(data.pages || 1);
+        setTotalProducts(data.totalProducts || (data.products ? data.products.length : 0));
       } catch (error) {
-        console.error('Failed to fetch products:', error);
-        setLoading(false);
+        if (!cancelled) {
+          setFetchError(error?.message || 'Failed to load products.');
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     };
 
-    fetchProducts();
-  }, [page, category, searchKeyword]); 
+    loadProducts();
 
-  const displayedProducts = allProducts.filter((product) => {
-    let isMatch = true;
-    if (minPrice && product.price < Number(minPrice)) isMatch = false;
-    if (maxPrice && product.price > Number(maxPrice)) isMatch = false;
-    if (minRating && (product.ratings || 0) < minRating) isMatch = false;
-    return isMatch;
-  });
+    return () => {
+      cancelled = true;
+    };
+  }, [page, activeCategory, searchKeyword, reloadTick]);
 
-  let pageTitle = "Shop All";
-  let bgClass = "bg-gradient-sunrise"; 
+  const handleRetryFetch = useCallback(() => {
+    setReloadTick((n) => n + 1);
+  }, []);
 
+  const displayedProducts = useMemo(() => {
+    const filtered = allProducts.filter((product) => {
+      if (minPrice && product.price < Number(minPrice)) return false;
+      if (maxPrice && product.price > Number(maxPrice)) return false;
+      if (minRating && (product.ratings || 0) < minRating) return false;
+      if (inStockOnly && product.stock <= 0) return false;
+      return true;
+    });
+
+    if (sortBy === 'price-asc') {
+      return [...filtered].sort((a, b) => a.price - b.price);
+    }
+    if (sortBy === 'price-desc') {
+      return [...filtered].sort((a, b) => b.price - a.price);
+    }
+    if (sortBy === 'rating') {
+      return [...filtered].sort((a, b) => (b.ratings || 0) - (a.ratings || 0));
+    }
+    return filtered;
+  }, [allProducts, minPrice, maxPrice, minRating, inStockOnly, sortBy]);
+
+  useEffect(() => {
+    if (loading || !gridRef.current) return undefined;
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReducedMotion) return undefined;
+
+    const ctx = gsap.context(() => {
+      const cards = gridRef.current.querySelectorAll('.moises-product-card');
+      if (!cards.length) return;
+      gsap.fromTo(
+        cards,
+        { opacity: 0, y: 20 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: 0.45,
+          stagger: 0.04,
+          ease: 'power3.out',
+          clearProps: 'transform,opacity',
+        }
+      );
+    }, gridRef);
+
+    return () => ctx.revert();
+  }, [loading, displayedProducts.length, page, activeCategory, sortBy, viewDensity]);
+
+  const handleCategorySwitch = (nextCat) => {
+    setSelectedSubCategory(nextCat);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('page', '1');
+    setSearchParams(nextParams);
+  };
+
+  const handleSearchSubmit = (val) => {
+    const trimmed = (val ?? searchDraft).trim();
+    const nextParams = new URLSearchParams(searchParams);
+    if (trimmed) {
+      nextParams.set('search', trimmed);
+    } else {
+      nextParams.delete('search');
+    }
+    nextParams.set('page', '1');
+    setSearchParams(nextParams);
+  };
+
+  const handleClearSearch = () => {
+    setSearchDraft('');
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('search');
+    nextParams.set('page', '1');
+    setSearchParams(nextParams);
+  };
+
+  const handleClearFilters = () => {
+    setMinPrice('');
+    setMaxPrice('');
+    setMinRating(0);
+    setInStockOnly(false);
+    setSortBy('featured');
+    if (category === 'all') {
+      setSelectedSubCategory('all');
+    }
+    if (searchKeyword) {
+      handleClearSearch();
+    }
+  };
+
+  const handlePageChange = (targetPage) => {
+    if (targetPage < 1 || targetPage > totalPages) return;
+    const newParams = new URLSearchParams(searchParams);
+    newParams.set('page', String(targetPage));
+    setSearchParams(newParams);
+    const lenis = getLenisInstance();
+    if (lenis) {
+      lenis.scrollTo(0);
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  let pageTitle = 'Shop All';
+  let eyebrowText = 'Full Atelier Catalog';
   if (searchKeyword) {
-    pageTitle = `Search Results for "${searchKeyword}"`;
-  } else if (category === 'fashion') {
-    pageTitle = "Fashion Collection";
-    bgClass = "bg-gradient-fashion"; 
-  } else if (category === 'beauty') {
-    pageTitle = "Beauty Essentials";
-    bgClass = "bg-gradient-beauty"; 
+    pageTitle = `Results for "${searchKeyword}"`;
+    eyebrowText = 'Catalog Search';
+  } else if (activeCategory === 'fashion') {
+    pageTitle = 'Fashion Collection';
+    eyebrowText = 'Tailored Silhouettes & Eveningwear';
+  } else if (activeCategory === 'beauty') {
+    pageTitle = 'Beauty Essentials';
+    eyebrowText = 'Botanical & Clinical Skincare';
   }
 
+  const hasActiveFilters =
+    Boolean(minPrice) ||
+    Boolean(maxPrice) ||
+    minRating > 0 ||
+    inStockOnly ||
+    Boolean(searchKeyword) ||
+    (category === 'all' && activeCategory !== 'all');
+
+  const activeFilterTags = [
+    ...(searchKeyword
+      ? [{ key: 'search', label: `Search: ${searchKeyword}`, onRemove: handleClearSearch }]
+      : []),
+    ...(category === 'all' && activeCategory !== 'all'
+      ? [
+          {
+            key: 'cat',
+            label: `Category: ${activeCategory}`,
+            onRemove: () => handleCategorySwitch('all'),
+          },
+        ]
+      : []),
+    ...(minPrice
+      ? [{ key: 'min', label: `Min ₹${minPrice}`, onRemove: () => setMinPrice('') }]
+      : []),
+    ...(maxPrice
+      ? [{ key: 'max', label: `Max ₹${maxPrice}`, onRemove: () => setMaxPrice('') }]
+      : []),
+    ...(minRating > 0
+      ? [{ key: 'rating', label: `${minRating}★ & Up`, onRemove: () => setMinRating(0) }]
+      : []),
+    ...(inStockOnly
+      ? [{ key: 'stock', label: 'In Stock Only', onRemove: () => setInStockOnly(false) }]
+      : []),
+  ];
+
+  const renderFilterGroups = () => (
+    <>
+      <div className="moises-sidebar__group">
+        <h3>Availability</h3>
+        <label className="moises-rating-option">
+          <input
+            type="checkbox"
+            checked={inStockOnly}
+            onChange={(e) => setInStockOnly(e.target.checked)}
+          />
+          <span>In Stock Only</span>
+        </label>
+      </div>
+
+      <div className="moises-sidebar__group">
+        <h3>Price Range (₹)</h3>
+        <div className="moises-price-inputs">
+          <input
+            type="number"
+            min="0"
+            placeholder="Min"
+            aria-label="Minimum price"
+            value={minPrice}
+            onChange={(e) => setMinPrice(e.target.value)}
+            className="moises-price-field"
+          />
+          <span className="moises-price-dash">–</span>
+          <input
+            type="number"
+            min="0"
+            placeholder="Max"
+            aria-label="Maximum price"
+            value={maxPrice}
+            onChange={(e) => setMaxPrice(e.target.value)}
+            className="moises-price-field"
+          />
+        </div>
+
+        <div className="moises-price-presets">
+          {[
+            { label: 'Under ₹1,500', min: '', max: '1500' },
+            { label: '₹1,500 – ₹3,500', min: '1500', max: '3500' },
+            { label: '₹3,500+', min: '3500', max: '' },
+          ].map((preset) => {
+            const isSelected = minPrice === preset.min && maxPrice === preset.max;
+            return (
+              <button
+                key={preset.label}
+                type="button"
+                className={isSelected ? 'is-active' : ''}
+                onClick={() => {
+                  setMinPrice(preset.min);
+                  setMaxPrice(preset.max);
+                }}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="moises-sidebar__group">
+        <h3>Customer Reviews</h3>
+        <div className="moises-rating-options">
+          {[
+            { value: 4, label: '4★ & Up' },
+            { value: 3, label: '3★ & Up' },
+            { value: 0, label: 'Any Rating' },
+          ].map((opt) => (
+            <label key={opt.value} className="moises-rating-option">
+              <input
+                type="radio"
+                name="rating"
+                checked={minRating === opt.value}
+                onChange={() => setMinRating(opt.value)}
+              />
+              <span>{opt.label}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+
+      <Button
+        variant="secondary"
+        size="md"
+        fullWidth
+        onClick={handleClearFilters}
+        disabled={!hasActiveFilters && sortBy === 'featured'}
+      >
+        Clear All Filters
+      </Button>
+    </>
+  );
+
   return (
-    <div className={`product-page-wrapper ${bgClass}`} style={{ minHeight: '100vh', padding: '40px 20px' }}>
-      <div style={{ maxWidth: '1400px', margin: '0 auto' }}>
-        
-        <h1 style={{ fontSize: '42px', marginBottom: '40px', color: '#111', fontFamily: 'var(--font-heading)', textAlign: 'center' }}>
-          {pageTitle}
-        </h1>
+    <div className="moises-catalog">
+      {/* EDITORIAL CATALOG HEADER */}
+      <header className="moises-catalog__banner">
+        <VantaBackground preset="hero" style={{ opacity: 0.55 }} />
+        <div className="moises-catalog__banner-inner">
+          <p className="moises-section__eyebrow">{eyebrowText}</p>
+          <SplitText
+            text={pageTitle}
+            as="h1"
+            className="moises-catalog__title"
+            stagger={0.05}
+          />
+          <p className="moises-catalog__count">
+            Showing <span className="tabular-nums">{displayedProducts.length}</span> of{' '}
+            <span className="tabular-nums">{totalProducts}</span> curated pieces
+          </p>
+        </div>
+      </header>
 
-        {/* 👉 THE FIX: Replaced inline styles with 'shop-page-layout' class */}
-        <div className="shop-page-layout">
-          
-          <div className="filter-sidebar glass-panel" style={{ padding: '30px', position: 'sticky', top: '100px', height: 'fit-content' }}>
-            <h3 style={{ marginBottom: '20px', fontSize: '18px', borderBottom: '1px solid rgba(0,0,0,0.1)', paddingBottom: '10px' }}>Filters</h3>
-            
-            <div style={{ marginBottom: '25px' }}>
-              <h4 style={{ fontSize: '14px', marginBottom: '15px', color: '#555' }}>Price Range (₹)</h4>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <input 
-                  type="number" 
-                  placeholder="From" 
-                  value={minPrice}
-                  onChange={(e) => setMinPrice(e.target.value)}
-                  style={{ width: '100%', padding: '10px', border: '1px solid #ddd', borderRadius: '4px', fontSize: '13px', background: '#fff' }} 
-                />
-                <span style={{ color: '#888', fontWeight: '600' }}>-</span>
-                <input 
-                  type="number" 
-                  placeholder="To" 
-                  value={maxPrice}
-                  onChange={(e) => setMaxPrice(e.target.value)}
-                  style={{ width: '100%', padding: '10px', border: '1px solid #ddd', borderRadius: '4px', fontSize: '13px', background: '#fff' }} 
-                />
-              </div>
-            </div>
-
-            <div style={{ marginBottom: '30px' }}>
-              <h4 style={{ fontSize: '14px', marginBottom: '15px', color: '#555' }}>Customer Reviews</h4>
-              <label style={{ display: 'block', marginBottom: '10px', fontSize: '14px' }}>
-                <input type="radio" name="rating" onChange={() => setMinRating(4)} style={{ marginRight: '10px' }}/> ★★★★ & Up
-              </label>
-              <label style={{ display: 'block', marginBottom: '10px', fontSize: '14px' }}>
-                <input type="radio" name="rating" onChange={() => setMinRating(3)} style={{ marginRight: '10px' }}/> ★★★ & Up
-              </label>
-              <label style={{ display: 'block', marginBottom: '10px', fontSize: '14px' }}>
-                <input type="radio" name="rating" onChange={() => setMinRating(0)} style={{ marginRight: '10px' }}/> Any Rating
-              </label>
-            </div>
-
-            <button 
-              className="push-btn" 
-              style={{ width: '100%' }}
-              onClick={() => { setMinPrice(''); setMaxPrice(''); setMinRating(0); }}
+      <div className="moises-catalog__shell">
+        {/* TOP TOOLBAR */}
+        <div className="moises-toolbar">
+          <div className="moises-toolbar__left">
+            <button
+              type="button"
+              onClick={() => setMobileFiltersOpen(true)}
+              className="moises-toolbar__filter-toggle"
             >
-              <span className="button_top" style={{ padding: '10px' }}>Clear Filters</span>
+              <SlidersHorizontal size={15} />
+              <span>Filters{activeFilterTags.length > 0 ? ` (${activeFilterTags.length})` : ''}</span>
+            </button>
+
+            {category === 'all' && (
+              <div className="moises-segmented" role="tablist" aria-label="Category filter">
+                {[
+                  { id: 'all', label: 'All' },
+                  { id: 'fashion', label: 'Fashion' },
+                  { id: 'beauty', label: 'Beauty' },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeCategory === tab.id}
+                    onClick={() => handleCategorySwitch(tab.id)}
+                    className={`moises-segmented__btn ${activeCategory === tab.id ? 'is-active' : ''}`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setInStockOnly((prev) => !prev)}
+              className={`moises-stock-toggle ${inStockOnly ? 'is-active' : ''}`}
+            >
+              In Stock Only
             </button>
           </div>
 
-          <div style={{ minHeight: '1600px' }}>
-            {loading ? (
-              <div style={{ height: '600px', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-                <Loader text="Fetching..." /> 
-              </div>
-            ) : (
-              <>
-                {displayedProducts.length === 0 ? (
-                  <div style={{ textAlign: 'center', padding: '100px 0' }}>
-                    <h2 style={{ color: '#555' }}>No products found.</h2>
-                    <p style={{ color: '#888' }}>Try adjusting your filters or search keyword.</p>
-                  </div>
-                ) : (
-                  /* 👉 THE FIX: Replaced inline styles with 'mobile-product-grid' class */
-                  <div className="mobile-product-grid">
-                    {displayedProducts.map((product) => (
-                      <div key={product._id} className="home-card glass-panel" style={{ padding: '20px', textAlign: 'center' }}>
-                        <Link to={`/product/${product._id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
-                          <img src={product.images[0]} alt={product.name} className="card-image" style={{ borderRadius: '8px', marginBottom: '15px', width: '100%', height: '250px', objectFit: 'cover' }} />
-                          <h3 style={{ margin: '10px 0 5px 0', fontSize: '16px' }}>{product.name}</h3>
-                          <p style={{ color: '#666', fontSize: '13px', marginBottom: '10px', textTransform: 'capitalize' }}>{product.category}</p>
-                          <p style={{ fontWeight: '600' }}>₹{product.price.toLocaleString()}</p>
-                        </Link>
-                      </div>
-                    ))}
-                  </div>
-                )}
+          <div className="moises-toolbar__right">
+            <div className="moises-toolbar__search">
+              <SearchBar
+                value={searchDraft}
+                onChange={(e) => setSearchDraft(e.target.value)}
+                onSubmit={handleSearchSubmit}
+                onClear={handleClearSearch}
+                placeholder="Search catalog..."
+              />
+            </div>
 
-                {totalPages > 1 && displayedProducts.length > 0 && (
-                  <div style={{ display: 'flex', justifyContent: 'center', gap: '10px', marginTop: '50px' }}>
-                    {[...Array(totalPages).keys()].map((x) => (
-                      <button
-                        key={x + 1}
-                        onClick={() => {
-                          const newParams = new URLSearchParams(searchParams);
-                          newParams.set('page', x + 1);
-                          setSearchParams(newParams);
-                          window.scrollTo(0, 0); 
-                        }}
-                        style={{
-                          padding: '10px 18px',
-                          borderRadius: '8px',
-                          border: 'none',
-                          background: page === x + 1 ? '#111' : '#fff',
-                          color: page === x + 1 ? '#fff' : '#111',
-                          boxShadow: '0 2px 8px rgba(0,0,0,0.05)',
-                          cursor: 'pointer',
-                          fontWeight: '600',
-                          transition: 'all 0.2s'
-                        }}
-                      >
-                        {x + 1}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </>
+            <label className="moises-sort-label">
+              <span>Sort</span>
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+                className="moises-sort-select"
+              >
+                <option value="featured">Featured</option>
+                <option value="price-asc">Price: Low to High</option>
+                <option value="price-desc">Price: High to Low</option>
+                <option value="rating">Top Rated</option>
+              </select>
+            </label>
+
+            <div className="moises-density-switch" aria-label="Grid layout">
+              <button
+                type="button"
+                aria-label="3 column grid"
+                title="3 Column Grid"
+                onClick={() => setViewDensity('3col')}
+                className={`moises-density-btn ${viewDensity === '3col' ? 'is-active' : ''}`}
+              >
+                <Columns3 size={16} />
+              </button>
+              <button
+                type="button"
+                aria-label="4 column grid"
+                title="4 Column Grid"
+                onClick={() => setViewDensity('4col')}
+                className={`moises-density-btn ${viewDensity === '4col' ? 'is-active' : ''}`}
+              >
+                <LayoutGrid size={16} />
+              </button>
+              <button
+                type="button"
+                aria-label="List view"
+                title="List View"
+                onClick={() => setViewDensity('list')}
+                className={`moises-density-btn ${viewDensity === 'list' ? 'is-active' : ''}`}
+              >
+                <ListIcon size={16} />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* ACTIVE FILTER SUMMARY STRIP */}
+        {activeFilterTags.length > 0 && (
+          <div className="moises-active-filters" aria-label="Active filters">
+            <span className="moises-active-filters__label">Active:</span>
+            {activeFilterTags.map((tag) => (
+              <button
+                key={tag.key}
+                type="button"
+                onClick={tag.onRemove}
+                className="moises-active-filter-chip"
+              >
+                <span>{tag.label}</span>
+                <X size={12} strokeWidth={2} aria-hidden="true" />
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={handleClearFilters}
+              className="moises-active-filters__clear"
+            >
+              Clear all
+            </button>
+          </div>
+        )}
+
+        <div className="moises-catalog__layout">
+          {/* DESKTOP STICKY SIDEBAR FILTERS */}
+          <aside className="moises-sidebar" aria-label="Catalog filters">
+            <div className="moises-sidebar__header">
+              <h2>Refine</h2>
+            </div>
+            {renderFilterGroups()}
+          </aside>
+
+          {/* MOBILE / TABLET FILTER DRAWER */}
+          <Drawer
+            isOpen={mobileFiltersOpen}
+            onClose={() => setMobileFiltersOpen(false)}
+            title="Refine Collection"
+            side="left"
+            footer={
+              <Button
+                variant="primary"
+                size="md"
+                fullWidth
+                onClick={() => setMobileFiltersOpen(false)}
+              >
+                View {displayedProducts.length} Pieces
+              </Button>
+            }
+          >
+            {renderFilterGroups()}
+          </Drawer>
+
+          {/* PRODUCT GRID / LIST */}
+          <div className="moises-catalog__main">
+            {loading ? (
+              <LoadingSkeleton variant="grid" count={6} />
+            ) : fetchError ? (
+              <EmptyState
+                icon={<AlertCircle size={24} strokeWidth={1.6} />}
+                title="Unable to load collection"
+                description={fetchError}
+                action={
+                  <Button variant="primary" size="md" onClick={handleRetryFetch}>
+                    Try Again
+                  </Button>
+                }
+              />
+            ) : displayedProducts.length === 0 ? (
+              <EmptyState
+                icon={<PackageSearch size={24} strokeWidth={1.6} />}
+                title="No pieces match your selection."
+                description="Try widening your price range, switching categories, or clearing your active filters."
+                action={
+                  <Button variant="primary" size="md" onClick={handleClearFilters}>
+                    Reset Filters
+                  </Button>
+                }
+              />
+            ) : (
+              <div
+                ref={gridRef}
+                className={`moises-product-grid ${
+                  viewDensity === 'list'
+                    ? 'is-list'
+                    : viewDensity === '4col'
+                      ? 'is-4col'
+                      : 'is-3col'
+                }`}
+              >
+                {displayedProducts.map((product) => (
+                  <ProductCard
+                    key={product._id}
+                    product={product}
+                    layout={viewDensity === 'list' ? 'list' : 'grid'}
+                  />
+                ))}
+              </div>
+            )}
+
+            {totalPages > 1 && displayedProducts.length > 0 && (
+              <nav className="moises-pagination" aria-label="Catalog pagination">
+                <button
+                  type="button"
+                  aria-label="Previous page"
+                  disabled={page <= 1}
+                  onClick={() => handlePageChange(page - 1)}
+                  className="moises-pagination__btn moises-pagination__arrow"
+                >
+                  <ChevronLeft size={16} />
+                </button>
+
+                {[...Array(totalPages).keys()].map((x) => {
+                  const pageNum = x + 1;
+                  return (
+                    <button
+                      key={pageNum}
+                      type="button"
+                      onClick={() => handlePageChange(pageNum)}
+                      aria-current={page === pageNum ? 'page' : undefined}
+                      className={`moises-pagination__btn ${page === pageNum ? 'is-active' : ''}`}
+                    >
+                      {pageNum}
+                    </button>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  aria-label="Next page"
+                  disabled={page >= totalPages}
+                  onClick={() => handlePageChange(page + 1)}
+                  className="moises-pagination__btn moises-pagination__arrow"
+                >
+                  <ChevronRight size={16} />
+                </button>
+              </nav>
             )}
           </div>
         </div>

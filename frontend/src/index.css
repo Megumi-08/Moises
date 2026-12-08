@@ -1,24 +1,18 @@
-/* 1. Import Google Fonts (Playfair Display for headings, Jost for body) */
-@import url('https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600&family=Playfair+Display:ital,wght@0,400;0,600;1,400&display=swap');
+/* 1. Google Fonts (Editorial Serif + Modern Sans + Mono for Tabular Data) */
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
 
-/* 2. Define Global Variables */
-:root {
-  /* Earthy & Minimalist Color Palette */
-  --bg-primary: #F7F5F0;     /* Soft creamy background */
-  --bg-secondary: #EBE6DF;   /* Slightly darker beige for cards/hover */
-  --text-main: #1A1A1A;      /* Deep almost-black for crisp contrast */
-  --text-muted: #666666;     /* Gray for secondary text */
-  --accent-brown: #6B4C3A;   /* Rich brown from your inspiration buttons */
-  
-  /* Typography System */
-  --font-heading: 'Playfair Display', serif;
-  --font-body: 'Jost', sans-serif;
-}
+/* 2. Centralized Design System Tokens & Component Foundations */
+@import './styles/tokens.css';
+@import './styles/design-system.css';
 
-/* 3. Apply to the whole app */
+/* 3. Base Document Reset */
 body {
-  background-color: var(--bg-primary);
-  color: var(--text-main);
-  font-family: var(--font-body);
-  -webkit-font-smoothing: antialiased; /* Makes text look sharper */
+  background-color: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  line-height: var(--leading-normal);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
 }

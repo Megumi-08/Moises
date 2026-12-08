@@ -1,0 +1,150 @@
+/* ==========================================================================
+   MOISES DESIGN SYSTEM — TOKENS
+   Warm white / charcoal editorial foundation with fluid responsive scaling
+   ========================================================================== */
+
+:root {
+  /* ------------------------------------------------------------------------
+     1. COLOR TOKENS (60% Neutral Canvas / 30% Surfaces / 10% Accent)
+     ------------------------------------------------------------------------ */
+  --color-bg-primary: #FAF8F5;        /* Warm white editorial canvas */
+  --color-bg-warm: #F5F2EC;           /* Soft warm alabaster */
+  --color-bg-charcoal: #18181B;       /* Deep charcoal primary dark canvas */
+  --color-bg-charcoal-soft: #232327;  /* Elevated charcoal surface */
+
+  --color-surface-card: #FFFFFF;      /* Crisp card surface */
+  --color-surface-muted: #F2EFE9;     /* Subtle neutral grey-sand surface */
+  --color-surface-subtle: #EAE6DF;    /* Hover / segmented track surface */
+  --color-surface-glass: rgba(250, 248, 245, 0.88);
+
+  --color-text-primary: #18181B;      /* Charcoal ink */
+  --color-text-secondary: #4D4B47;    /* Muted warm slate */
+  --color-text-muted: #706D67;        /* Quiet metadata */
+  --color-text-on-dark: #FAF8F5;      /* Warm white on charcoal */
+  --color-text-muted-on-dark: #C2BEB6;
+
+  --color-accent: #6B4C3A;            /* Editorial espresso brown */
+  --color-accent-hover: #563B2C;
+  --color-accent-soft: rgba(107, 76, 58, 0.1);
+  --color-accent-gold: #B68A45;       /* Subtle brass highlight */
+
+  /* Semantic States (always paired with explicit text/icon) */
+  --color-success: #1F6E4A;
+  --color-success-bg: #ECF7F1;
+  --color-warning: #8F5A12;
+  --color-warning-bg: #FDF5E7;
+  --color-danger: #B83227;
+  --color-danger-bg: #FDF0EE;
+  --color-info: #2D557A;
+  --color-info-bg: #EEF4FA;
+
+  /* Borders & Hairlines */
+  --color-border-subtle: rgba(24, 24, 27, 0.08);
+  --color-border-default: rgba(24, 24, 27, 0.14);
+  --color-border-strong: rgba(24, 24, 27, 0.28);
+  --color-border-on-dark: rgba(250, 248, 245, 0.14);
+
+  /* ------------------------------------------------------------------------
+     2. TYPOGRAPHY TOKENS
+     ------------------------------------------------------------------------ */
+  --font-serif: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  --font-sans: 'Plus Jakarta Sans', 'Jost', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Fluid Typographic Scale */
+  --text-display: clamp(2.125rem, 3.8vw + 0.75rem, 4.125rem);
+  --text-h1: clamp(1.75rem, 2.7vw + 0.5rem, 3.125rem);
+  --text-h2: clamp(1.4rem, 1.8vw + 0.45rem, 2.25rem);
+  --text-h3: clamp(1.125rem, 0.9vw + 0.45rem, 1.45rem);
+  --text-body-lg: clamp(1rem, 0.35vw + 0.9rem, 1.125rem);
+  --text-body: clamp(0.9375rem, 0.2vw + 0.88rem, 1rem);
+  --text-sm: clamp(0.8125rem, 0.12vw + 0.77rem, 0.875rem);
+  --text-xs: 0.75rem;
+
+  --leading-tight: 1.1;
+  --leading-snug: 1.3;
+  --leading-normal: 1.55;
+  --leading-relaxed: 1.68;
+
+  /* ------------------------------------------------------------------------
+     3. FLUID SPACING, RADII & CONTAINER SYSTEM
+     ------------------------------------------------------------------------ */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+
+  --gutter: clamp(0.875rem, 3vw, 3.5rem);
+  --section-py: clamp(2.5rem, 5.5vw, 5.5rem);
+  --grid-gap: clamp(0.75rem, 1.8vw, 1.75rem);
+
+  --container-narrow: 920px;
+  --container-max: 1440px;
+  --container-wide: 1640px;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
+
+  /* ------------------------------------------------------------------------
+     4. COMPONENT SPECIFIC TOKENS
+     ------------------------------------------------------------------------ */
+  /* Buttons */
+  --btn-height-sm: 36px;
+  --btn-height-md: 44px;
+  --btn-height-lg: 50px;
+  --btn-px-sm: 14px;
+  --btn-px-md: 22px;
+  --btn-px-lg: 28px;
+
+  /* Inputs */
+  --input-height: 44px;
+  --input-px: 14px;
+  --input-bg: #FFFFFF;
+
+  /* Cards */
+  --card-ratio-product: 3 / 4;
+  --card-ratio-editorial: 4 / 3;
+  --card-ratio-square: 1 / 1;
+  --card-padding: clamp(0.875rem, 1.4vw, 1.25rem);
+
+  /* Navigation */
+  --nav-height: clamp(60px, 6vw, 72px);
+
+  /* ------------------------------------------------------------------------
+     5. SUBTLE SHADOWS & TRANSITIONS
+     ------------------------------------------------------------------------ */
+  --shadow-xs: 0 1px 2px rgba(24, 24, 27, 0.04);
+  --shadow-sm: 0 2px 8px rgba(24, 24, 27, 0.05);
+  --shadow-md: 0 10px 24px rgba(24, 24, 27, 0.07);
+  --shadow-lg: 0 20px 44px rgba(24, 24, 27, 0.11);
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --duration-fast: 150ms;
+  --duration-base: 200ms;
+  --duration-slow: 360ms;
+
+  /* Focus Ring */
+  --focus-ring: 0 0 0 2px var(--color-bg-primary), 0 0 0 4px var(--color-accent);
+
+  /* ------------------------------------------------------------------------
+     6. LEGACY VARIABLE ALIASES (keeps existing pages consistent)
+     ------------------------------------------------------------------------ */
+  --bg-primary: var(--color-bg-primary);
+  --bg-secondary: var(--color-surface-subtle);
+  --text-main: var(--color-text-primary);
+  --text-muted: var(--color-text-muted);
+  --accent-brown: var(--color-accent);
+  --font-heading: var(--font-serif);
+  --font-body: var(--font-sans);
+}

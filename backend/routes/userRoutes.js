@@ -2,6 +2,7 @@ import express from 'express';
 import { 
   getUsers, 
   deleteUser, 
+  updateUserRole,
   getUserProfile, 
   updateUserProfile 
 } from '../controllers/userController.js';
@@ -18,7 +19,10 @@ router.route('/profile')
   .get(protect, getUserProfile)
   .put(protect, updateUserProfile);
 
-// 3. Delete a user by ID (Admin only)
+// 3. Update user role / Delete user by ID (Admin only)
+router.route('/:id/role')
+  .put(protect, admin, updateUserRole);
+
 router.route('/:id')
   .delete(protect, admin, deleteUser);
 

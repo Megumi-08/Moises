@@ -1,40 +1,49 @@
-import React, { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Lock,
+  CreditCard,
+  Banknote,
+  Check,
+  AlertCircle,
+  ShoppingBag,
+} from 'lucide-react';
 import { clearCart } from '../redux/cartSlice';
 import { setOrder } from '../redux/orderSlice';
-
-// 👉 1. IMPORT STRIPE
 import { loadStripe } from '@stripe/stripe-js';
 import { Elements, CardElement, useStripe, useElements } from '@stripe/react-stripe-js';
+import { Button, Input, EmptyState } from './ui';
 
-// 👉 2. INITIALIZE STRIPE WITH YOUR PUBLISHABLE KEY
-const stripePromise = loadStripe('pk_test_51Tp1DnRWgzUxNVtFerEP1fRDcfbvrpgR4HeKY7s14KUNfUZncjJ8tv5PEfcchW4n5b5uZPhvfWGX6qaPdraAhabA00xcepfjC8');
+const stripePublishableKey = (import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY || '').trim();
+const stripePromise = stripePublishableKey.startsWith('pk_')
+  ? loadStripe(stripePublishableKey)
+  : null;
 
-// 👉 3. CREATE THE SECURE SUB-COMPONENT
-const StripeCheckoutForm = ({ totalPrice, shippingAddress, handleChange, cartItems, userInfo }) => {
+const StripeCardCheckoutForm = ({
+  totalPrice,
+  shippingAddress,
+  onOrderSaved,
+  isProcessing,
+  setIsProcessing,
+  userInfo,
+  onPaymentError,
+}) => {
   const stripe = useStripe();
   const elements = useElements();
-  const dispatch = useDispatch();
-  const navigate = useNavigate();
-  const [isProcessing, setIsProcessing] = useState(false);
 
   const handleStripePayment = async (e) => {
     e.preventDefault();
-    
     if (!stripe || !elements) return;
 
-    if (cartItems.length === 0) {
-      toast.error("Your cart is empty!");
-      return;
-    }
-
+    onPaymentError('');
     setIsProcessing(true);
 
     try {
-      // Step A: Create Payment Intent on the Backend
-      const intentRes = await fetch('https://moises-backend-1p7d.onrender.com/api/stripe/create-payment-intent', {
+      const intentRes = await fetch('/api/stripe/create-payment-intent', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -44,10 +53,10 @@ const StripeCheckoutForm = ({ totalPrice, shippingAddress, handleChange, cartIte
       });
 
       const intentData = await intentRes.json();
+      if (!intentRes.ok) {
+        throw new Error(intentData.message || 'Failed to initialize card payment');
+      }
 
-      if (!intentRes.ok) throw new Error(intentData.message || "Failed to initialize payment");
-
-      // Step B: Confirm Payment with Stripe
       const { error, paymentIntent } = await stripe.confirmCardPayment(intentData.clientSecret, {
         payment_method: {
           card: elements.getElement(CardElement),
@@ -57,101 +66,106 @@ const StripeCheckoutForm = ({ totalPrice, shippingAddress, handleChange, cartIte
               city: shippingAddress.city,
               postal_code: shippingAddress.postalCode,
               line1: shippingAddress.address,
-            }
+            },
           },
         },
       });
 
       if (error) {
-        toast.error(`Payment failed: ${error.message}`);
-        setIsProcessing(false);
+        const msg = error.message || 'Card authorization failed.';
+        onPaymentError(msg);
+        toast.error(`Payment failed: ${msg}`);
         return;
       }
 
-      // Step C: Save to MongoDB on Success
       if (paymentIntent && paymentIntent.status === 'succeeded') {
-        const payload = {
-          cartItems: cartItems.map((item) => ({
-            ...item,
-            image: item.images ? item.images[0] : item.image
-          })),
-          shippingAddress: {
-            fullName: shippingAddress.fullName,
-            streetAddress: shippingAddress.address,
-            city: shippingAddress.city,
-            postalCode: shippingAddress.postalCode
-          },
-          totalPrice: totalPrice,
-          isPaid: true, 
-        };
-
-        const dbRes = await fetch('https://moises-backend-1p7d.onrender.com/api/orders', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${userInfo.token}`
-          },
-          body: JSON.stringify(payload),
-        });
-
-        const dbData = await dbRes.json();
-
-        if (dbRes.ok) {
-          toast.success('🎉 Order placed and paid successfully!');
-          dispatch(setOrder(dbData));
-          dispatch(clearCart());
-          navigate('/order-success'); 
-        } else {
-          toast.error(dbData.message || 'Failed to save order to database');
-        }
+        await onOrderSaved(true);
       }
     } catch (error) {
-      console.error('Payment Error:', error);
-      toast.error('Failed to process payment.');
+      const msg = error?.message || 'Unable to process card payment. Please verify your details or choose Cash on Delivery.';
+      onPaymentError(msg);
+      toast.error(msg);
     } finally {
       setIsProcessing(false);
     }
   };
 
-  // 👉 THE FIX: Add hidePostalCode: true 
-  const cardElementOptions = {
-    hidePostalCode: true, 
-    style: {
-      base: { fontSize: '14px', color: '#333', fontFamily: 'sans-serif', '::placeholder': { color: '#888' } },
-      invalid: { color: '#ef4444' },
-    },
-  };
-
   return (
-    <form onSubmit={handleStripePayment} style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
-      <p style={{ fontSize: '12px', fontWeight: 'bold', color: '#888', margin: '0' }}>1. SHIPPING DETAILS</p>
-      <input name="fullName" value={shippingAddress.fullName} placeholder="Full Name" required onChange={handleChange} style={{ padding: '12px', borderRadius: '5px', border: '1px solid #ccc' }} />
-      <input name="address" value={shippingAddress.address} placeholder="Street Address" required onChange={handleChange} style={{ padding: '12px', borderRadius: '5px', border: '1px solid #ccc' }} />
-      <input name="city" value={shippingAddress.city} placeholder="City" required onChange={handleChange} style={{ padding: '12px', borderRadius: '5px', border: '1px solid #ccc' }} />
-      <input name="postalCode" value={shippingAddress.postalCode} placeholder="6-Digit Postal Code" required onChange={handleChange} inputMode="numeric" maxLength="6" style={{ padding: '12px', borderRadius: '5px', border: '1px solid #ccc' }} />
-      
-      <p style={{ fontSize: '12px', fontWeight: 'bold', color: '#888', margin: '10px 0 0 0' }}>2. PAYMENT (SECURE)</p>
-      <div style={{ padding: '14px', borderRadius: '5px', border: '1px solid #ccc', backgroundColor: '#fff' }}>
-        <CardElement options={cardElementOptions} />
+    <form onSubmit={handleStripePayment} className="moises-checkout__card-form">
+      <div className="moises-checkout__stripe-box">
+        <CardElement
+          options={{
+            hidePostalCode: true,
+            style: {
+              base: {
+                fontSize: '15px',
+                color: '#18181B',
+                fontFamily: '"Plus Jakarta Sans", sans-serif',
+                '::placeholder': { color: '#71717A' },
+              },
+              invalid: { color: '#B91C1C' },
+            },
+          }}
+        />
       </div>
 
-      <button type="submit" disabled={!stripe || isProcessing} className="push-btn" style={{ width: '100%', marginTop: '20px' }}>
-        <span className="button_top" style={{ padding: '15px', display: 'block', textAlign: 'center' }}>
-          {isProcessing ? 'Processing Securely...' : `Pay ₹${totalPrice.toLocaleString()}`}
-        </span>
-      </button>
+      <Button
+        type="submit"
+        variant="primary"
+        size="lg"
+        fullWidth
+        loading={isProcessing}
+        disabled={!stripe || isProcessing}
+        leftIcon={<Lock size={15} strokeWidth={1.75} />}
+      >
+        {isProcessing
+          ? 'Authorizing Payment...'
+          : `Pay ₹${totalPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+      </Button>
     </form>
   );
 };
 
-// 👉 4. THE MAIN CHECKOUT COMPONENT
 function Checkout() {
   const { cartItems } = useSelector((state) => state.cart);
   const { userInfo } = useSelector((state) => state.auth);
+  const dispatch = useDispatch();
+  const navigate = useNavigate();
+
+  const [step, setStep] = useState(1); // 1: Shipping Details, 2: Payment & Review
+  const [stripeConfigured, setStripeConfigured] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState('cod');
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [paymentError, setPaymentError] = useState('');
 
   const [shippingAddress, setShippingAddress] = useState({
-    fullName: '', address: '', city: '', postalCode: ''
+    fullName: userInfo?.name || '',
+    address: '',
+    city: '',
+    postalCode: '',
   });
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  useEffect(() => {
+    let active = true;
+    const checkStripe = async () => {
+      if (!stripePromise) return;
+      try {
+        const res = await fetch('/api/stripe/config');
+        const data = await res.json();
+        if (active && res.ok && data.configured) {
+          setStripeConfigured(true);
+          setPaymentMethod('card');
+        }
+      } catch {
+        // Default safely to Cash on Delivery
+      }
+    };
+    checkStripe();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -162,36 +176,436 @@ function Checkout() {
     } else if (name === 'postalCode') {
       formattedValue = value.replace(/\D/g, '').slice(0, 6);
     }
+
     setShippingAddress((prev) => ({ ...prev, [name]: formattedValue }));
+    if (fieldErrors[name]) {
+      setFieldErrors((prev) => ({ ...prev, [name]: '' }));
+    }
   };
 
-  // Quick Math
-  const itemsPrice = cartItems.reduce((acc, item) => acc + item.price * (item.cartQuantity || 1), 0);
-  const shippingPrice = itemsPrice > 999 ? 0 : 100;
-  const taxPrice = Number((0.18 * itemsPrice).toFixed(2)); 
-  const totalPrice = itemsPrice + shippingPrice + taxPrice;
+  const validateShipping = () => {
+    const errs = {};
+    if (!shippingAddress.fullName.trim() || shippingAddress.fullName.trim().length < 2) {
+      errs.fullName = 'Please enter the recipient’s full name.';
+    }
+    if (!shippingAddress.address.trim() || shippingAddress.address.trim().length < 6) {
+      errs.address = 'Please enter a complete street address.';
+    }
+    if (!shippingAddress.city.trim() || shippingAddress.city.trim().length < 2) {
+      errs.city = 'Please enter a valid city.';
+    }
+    if (!/^\d{6}$/.test(shippingAddress.postalCode.trim())) {
+      errs.postalCode = 'Please enter a valid 6-digit postal code.';
+    }
+
+    setFieldErrors(errs);
+    return Object.keys(errs).length === 0;
+  };
+
+  const handleContinueToPayment = (e) => {
+    e.preventDefault();
+    if (!validateShipping()) {
+      toast.error('Please review the highlighted shipping fields.');
+      return;
+    }
+    setPaymentError('');
+    setStep(2);
+  };
+
+  const itemsPrice = cartItems.reduce(
+    (acc, item) => acc + Number(item.price || 0) * (item.cartQuantity || 1),
+    0
+  );
+  const shippingPrice = itemsPrice === 0 ? 0 : itemsPrice > 999 ? 0 : 100;
+  const taxPrice = Number((0.18 * itemsPrice).toFixed(2));
+  const totalPrice = Number((itemsPrice + shippingPrice + taxPrice).toFixed(2));
+
+  const saveOrderToBackend = async (isPaid) => {
+    if (cartItems.length === 0) {
+      toast.error('Your bag is empty.');
+      return;
+    }
+
+    const payload = {
+      cartItems: cartItems.map((item) => ({
+        ...item,
+        image: item.images ? item.images[0] : item.image,
+      })),
+      shippingAddress: {
+        fullName: shippingAddress.fullName.trim(),
+        streetAddress: shippingAddress.address.trim(),
+        city: shippingAddress.city.trim(),
+        postalCode: shippingAddress.postalCode.trim(),
+      },
+      totalPrice,
+      isPaid,
+    };
+
+    const dbRes = await fetch('/api/orders', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userInfo.token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const dbData = await dbRes.json();
+    if (!dbRes.ok) {
+      throw new Error(dbData.message || 'Failed to save order.');
+    }
+
+    toast.success(isPaid ? 'Order placed and paid!' : 'Order confirmed with Cash on Delivery!');
+    dispatch(setOrder(dbData));
+    dispatch(clearCart());
+    navigate('/order-success');
+  };
+
+  const handleCodSubmit = async (e) => {
+    e.preventDefault();
+    if (!validateShipping()) {
+      setStep(1);
+      return;
+    }
+    setPaymentError('');
+    setIsProcessing(true);
+    try {
+      await saveOrderToBackend(false);
+    } catch (error) {
+      const msg = error?.message || 'Unable to place your order. Please try again.';
+      setPaymentError(msg);
+      toast.error(msg);
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const canUseCard = Boolean(stripePromise && stripeConfigured);
+
+  if (!userInfo) {
+    return (
+      <div className="moises-checkout">
+        <div className="moises-checkout__shell">
+          <EmptyState
+            icon={<Lock size={26} strokeWidth={1.6} />}
+            title="Sign in to continue checkout"
+            description="Your order details and shipping address are linked securely to your Moises account."
+            action={
+              <Button variant="primary" size="md" onClick={() => navigate('/login')}>
+                Sign In
+              </Button>
+            }
+          />
+        </div>
+      </div>
+    );
+  }
+
+  if (cartItems.length === 0) {
+    return (
+      <div className="moises-checkout">
+        <div className="moises-checkout__shell">
+          <EmptyState
+            icon={<ShoppingBag size={26} strokeWidth={1.6} />}
+            title="Your bag is empty"
+            description="Add pieces from the atelier before proceeding to checkout."
+            action={
+              <Button variant="primary" size="md" onClick={() => navigate('/shop')}>
+                Browse Collection
+              </Button>
+            }
+          />
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="product-page-wrapper bg-gradient-sunrise" style={{ minHeight: '100vh', padding: '60px 20px' }}>
-      <div className="glass-panel" style={{ maxWidth: '600px', margin: '0 auto', padding: '40px', borderRadius: '15px' }}>
-        <h2 style={{ textAlign: 'center', marginBottom: '30px', color: '#111' }}>Secure Checkout</h2>
-        
-        {/* 👉 5. WRAP IT IN STRIPE ELEMENTS */}
-        {userInfo ? (
-          <Elements stripe={stripePromise}>
-            <StripeCheckoutForm 
-              totalPrice={totalPrice}
-              shippingAddress={shippingAddress}
-              handleChange={handleChange}
-              cartItems={cartItems}
-              userInfo={userInfo}
-            />
-          </Elements>
-        ) : (
-          <div style={{ textAlign: 'center', padding: '20px' }}>
-            <p style={{ color: '#ef4444', fontWeight: 'bold' }}>Please log in to continue.</p>
+    <div className="moises-checkout">
+      <div className="moises-checkout__shell">
+        {/* Header & Step Progress */}
+        <header className="moises-checkout__header">
+          <Link to="/cart" className="moises-checkout__back">
+            <ArrowLeft size={15} />
+            <span>Return to Bag</span>
+          </Link>
+
+          <h1 className="moises-checkout__title">Secure Checkout</h1>
+
+          <ol className="moises-checkout__steps" aria-label="Checkout progress">
+            <li className={`moises-checkout__step ${step >= 1 ? 'is-active' : ''} ${step > 1 ? 'is-complete' : ''}`}>
+              <button
+                type="button"
+                onClick={() => setStep(1)}
+                className="moises-checkout__step-btn"
+              >
+                <span className="moises-checkout__step-num tabular-nums">
+                  {step > 1 ? <Check size={13} /> : '01'}
+                </span>
+                <span>Shipping Address</span>
+              </button>
+            </li>
+            <li className={`moises-checkout__step ${step === 2 ? 'is-active' : ''}`}>
+              <span className="moises-checkout__step-btn">
+                <span className="moises-checkout__step-num tabular-nums">02</span>
+                <span>Payment &amp; Review</span>
+              </span>
+            </li>
+            <li className="moises-checkout__step">
+              <span className="moises-checkout__step-btn">
+                <span className="moises-checkout__step-num tabular-nums">03</span>
+                <span>Confirmation</span>
+              </span>
+            </li>
+          </ol>
+        </header>
+
+        <div className="moises-checkout__grid">
+          {/* LEFT: Step-by-Step Forms */}
+          <div className="moises-checkout__main">
+            {step === 1 ? (
+              <form onSubmit={handleContinueToPayment} noValidate className="moises-checkout__panel">
+                <div className="moises-checkout__panel-head">
+                  <span className="moises-checkout__panel-eyebrow">Step 01</span>
+                  <h2>Delivery Destination</h2>
+                </div>
+
+                <div className="moises-checkout__fields">
+                  <Input
+                    id="checkout-fullName"
+                    name="fullName"
+                    label="Recipient Full Name"
+                    placeholder="e.g. Aarav Mehta"
+                    value={shippingAddress.fullName}
+                    onChange={handleChange}
+                    error={fieldErrors.fullName}
+                    required
+                  />
+
+                  <Input
+                    id="checkout-address"
+                    name="address"
+                    label="Street Address & Apartment"
+                    placeholder="House / Building, Street, Locality"
+                    value={shippingAddress.address}
+                    onChange={handleChange}
+                    error={fieldErrors.address}
+                    required
+                  />
+
+                  <div className="moises-checkout__row-2">
+                    <Input
+                      id="checkout-city"
+                      name="city"
+                      label="City"
+                      placeholder="e.g. Mumbai"
+                      value={shippingAddress.city}
+                      onChange={handleChange}
+                      error={fieldErrors.city}
+                      required
+                    />
+
+                    <Input
+                      id="checkout-postalCode"
+                      name="postalCode"
+                      label="Postal Code (PIN)"
+                      placeholder="6 digits"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={shippingAddress.postalCode}
+                      onChange={handleChange}
+                      error={fieldErrors.postalCode}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="moises-checkout__panel-foot">
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="lg"
+                    fullWidth
+                    rightIcon={<ArrowRight size={16} strokeWidth={1.75} />}
+                  >
+                    Continue to Payment
+                  </Button>
+                </div>
+              </form>
+            ) : (
+              <div className="moises-checkout__panel">
+                {/* Summary of verified Step 1 Address */}
+                <div className="moises-checkout__address-recap">
+                  <div>
+                    <span className="moises-checkout__panel-eyebrow">Delivering To</span>
+                    <p className="moises-checkout__recap-name">{shippingAddress.fullName}</p>
+                    <p className="moises-checkout__recap-addr">
+                      {shippingAddress.address}, {shippingAddress.city} – {shippingAddress.postalCode}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setStep(1)}
+                    disabled={isProcessing}
+                    className="moises-checkout__edit-link"
+                  >
+                    Edit
+                  </button>
+                </div>
+
+                <div className="moises-checkout__panel-head">
+                  <span className="moises-checkout__panel-eyebrow">Step 02</span>
+                  <h2>Payment Method</h2>
+                </div>
+
+                {paymentError && (
+                  <div role="alert" className="moises-checkout__error-banner">
+                    <AlertCircle size={16} />
+                    <span>{paymentError}</span>
+                  </div>
+                )}
+
+                <div className="moises-checkout__method-list" role="radiogroup" aria-label="Payment method">
+                  {canUseCard && (
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={paymentMethod === 'card'}
+                      onClick={() => {
+                        setPaymentMethod('card');
+                        setPaymentError('');
+                      }}
+                      className={`moises-checkout__method-btn ${paymentMethod === 'card' ? 'is-active' : ''}`}
+                    >
+                      <CreditCard size={18} strokeWidth={1.75} />
+                      <div>
+                        <strong>Credit / Debit Card</strong>
+                        <span>Encrypted payment powered by Stripe</span>
+                      </div>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={paymentMethod === 'cod'}
+                    onClick={() => {
+                      setPaymentMethod('cod');
+                      setPaymentError('');
+                    }}
+                    className={`moises-checkout__method-btn ${paymentMethod === 'cod' ? 'is-active' : ''}`}
+                  >
+                    <Banknote size={18} strokeWidth={1.75} />
+                    <div>
+                      <strong>Cash on Delivery</strong>
+                      <span>Pay at your doorstep when your order arrives</span>
+                    </div>
+                  </button>
+                </div>
+
+                {paymentMethod === 'card' && canUseCard ? (
+                  <Elements stripe={stripePromise}>
+                    <StripeCardCheckoutForm
+                      totalPrice={totalPrice}
+                      shippingAddress={shippingAddress}
+                      onOrderSaved={saveOrderToBackend}
+                      isProcessing={isProcessing}
+                      setIsProcessing={setIsProcessing}
+                      userInfo={userInfo}
+                      onPaymentError={setPaymentError}
+                    />
+                  </Elements>
+                ) : (
+                  <form onSubmit={handleCodSubmit} className="moises-checkout__cod-form">
+                    <p className="moises-checkout__cod-note">
+                      Total payable upon delivery:{' '}
+                      <strong className="tabular-nums">
+                        ₹{totalPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </strong>
+                    </p>
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      size="lg"
+                      fullWidth
+                      loading={isProcessing}
+                      disabled={isProcessing}
+                    >
+                      {isProcessing
+                        ? 'Confirming Order...'
+                        : `Confirm COD Order · ₹${totalPrice.toLocaleString()}`}
+                    </Button>
+                  </form>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setStep(1)}
+                  disabled={isProcessing}
+                  className="moises-checkout__back-step"
+                >
+                  ← Back to Shipping Address
+                </button>
+              </div>
+            )}
           </div>
-        )}
+
+          {/* RIGHT: Sticky Order Summary */}
+          <aside className="moises-checkout__summary" aria-label="Order summary">
+            <h2 className="moises-cart__summary-title">Order Summary</h2>
+
+            <div className="moises-checkout__items-list">
+              {cartItems.map((item) => {
+                const thumb = item.images && item.images.length > 0 ? item.images[0] : item.image;
+                const qty = item.cartQuantity || 1;
+                return (
+                  <div key={`${item._id}-${item.size || 'std'}`} className="moises-checkout__mini-item">
+                    <div className="moises-checkout__mini-media">
+                      {thumb && <img src={thumb} alt={item.name} referrerPolicy="no-referrer" />}
+                      <span className="moises-checkout__mini-qty tabular-nums">{qty}</span>
+                    </div>
+                    <div className="moises-checkout__mini-info">
+                      <p className="moises-checkout__mini-name">{item.name}</p>
+                      <span className="moises-checkout__mini-meta">
+                        {item.size ? `Size ${item.size}` : item.category}
+                      </span>
+                    </div>
+                    <span className="moises-checkout__mini-price tabular-nums">
+                      ₹{(Number(item.price || 0) * qty).toLocaleString()}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <dl className="moises-cart__totals">
+              <div className="moises-cart__total-row">
+                <dt>Subtotal</dt>
+                <dd className="tabular-nums">
+                  ₹{itemsPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </dd>
+              </div>
+              <div className="moises-cart__total-row">
+                <dt>Shipping</dt>
+                <dd className="tabular-nums">
+                  {shippingPrice === 0 ? 'Complimentary' : `₹${shippingPrice.toLocaleString()}`}
+                </dd>
+              </div>
+              <div className="moises-cart__total-row">
+                <dt>Estimated GST (18%)</dt>
+                <dd className="tabular-nums">
+                  ₹{taxPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </dd>
+              </div>
+              <div className="moises-cart__total-row is-grand">
+                <dt>Grand Total</dt>
+                <dd className="tabular-nums">
+                  ₹{totalPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </dd>
+              </div>
+            </dl>
+          </aside>
+        </div>
       </div>
     </div>
   );
