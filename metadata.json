@@ -1,0 +1,8 @@
+{
+  "name": "Moises",
+  "description": "Moises fashion and beauty e-commerce storefront with an AI styling consultant, wishlist, cart, and order management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
