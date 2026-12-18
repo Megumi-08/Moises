@@ -2,10 +2,9 @@
 <img width="1200" height="475" alt="Moises Banner" src="https://res.cloudinary.com/r484dugg/image/upload/v1797254116/Moises_Logo_on_a_Glossy_Halftone_Background_eroqyv.png" />
 </div>
 
-## Run Locally
+## To Run Locally
 
 **Prerequisites:**  Node.js
-
 
 1. Install dependencies:
    `npm install`
