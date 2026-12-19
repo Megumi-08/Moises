@@ -6,6 +6,12 @@
 @import './styles/design-system.css';
 
 /* 3. Base Document Reset */
+html {
+  color-scheme: light;
+  overflow-x: clip;
+  max-width: 100%;
+}
+
 body {
   background-color: var(--color-bg-primary);
   color: var(--color-text-primary);
@@ -14,5 +20,6 @@ body {
   line-height: var(--leading-normal);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  overflow-x: hidden;
+  overflow-x: clip;
+  max-width: 100%;
 }

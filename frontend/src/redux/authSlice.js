@@ -7,6 +7,7 @@ const userInfoFromStorage = localStorage.getItem('userInfo')
 
 const initialState = {
   userInfo: userInfoFromStorage,
+  adminSession: null,
 };
 
 const authSlice = createSlice({
@@ -18,13 +19,31 @@ const authSlice = createSlice({
       state.userInfo = action.payload;
       localStorage.setItem('userInfo', JSON.stringify(action.payload));
     },
+    // Temporary footer-gateway admin session held strictly in JS/Redux memory
+    setAdminGatewaySession: (state, action) => {
+      state.adminSession = action.payload || null;
+    },
+    clearAdminGatewaySession: (state) => {
+      state.adminSession = null;
+    },
     // 3. When they log out, destroy the data everywhere to keep them secure
     logout: (state) => {
       state.userInfo = null;
+      state.adminSession = null;
       localStorage.removeItem('userInfo');
     },
   },
 });
 
-export const { setCredentials, logout } = authSlice.actions;
+export const selectAdminUserInfo = (authState) =>
+  (authState?.userInfo?.role === 'admin' ? authState.userInfo : null) ||
+  authState?.adminSession ||
+  null;
+
+export const {
+  setCredentials,
+  setAdminGatewaySession,
+  clearAdminGatewaySession,
+  logout,
+} = authSlice.actions;
 export default authSlice.reducer;

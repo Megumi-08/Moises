@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import { Star, PenLine } from 'lucide-react';
-import { toast } from 'react-toastify';
+import { toast } from '../lib/notify';
 import { createReview } from '../redux/productSlice';
 import { Button, Modal } from './ui';
 
@@ -92,8 +92,8 @@ const ProductReviews = ({ product, onReviewSubmitted }) => {
                 <Star
                   key={star}
                   size={16}
-                  fill={star <= Math.round(product.ratings || 0) ? '#C69749' : 'none'}
-                  stroke={star <= Math.round(product.ratings || 0) ? '#C69749' : '#B8B2A7'}
+                  fill={star <= Math.round(product.ratings || 0) ? '#B68A45' : 'none'}
+                  stroke={star <= Math.round(product.ratings || 0) ? '#B68A45' : '#C4BEB5'}
                 />
               ))}
             </div>
@@ -159,14 +159,16 @@ const ProductReviews = ({ product, onReviewSubmitted }) => {
                     <Star
                       key={star}
                       size={14}
-                      fill={star <= review.rating ? '#C69749' : 'none'}
-                      stroke={star <= review.rating ? '#C69749' : '#C8C2B8'}
+                      fill={star <= review.rating ? '#B68A45' : 'none'}
+                      stroke={star <= review.rating ? '#B68A45' : '#C4BEB5'}
                     />
                   ))}
                 </div>
 
                 {review.comment && (
-                  <p className="moises-reviews__comment">{review.comment}</p>
+                  <blockquote className="moises-reviews__comment moises-quote">
+                    {review.comment}
+                  </blockquote>
                 )}
               </article>
             ))}
@@ -223,8 +225,8 @@ const ProductReviews = ({ product, onReviewSubmitted }) => {
                   >
                     <Star
                       size={24}
-                      fill={filled ? '#C69749' : 'none'}
-                      stroke={filled ? '#C69749' : '#A1A1AA'}
+                      fill={filled ? '#B68A45' : 'none'}
+                      stroke={filled ? '#B68A45' : '#B8B2A7'}
                     />
                   </button>
                 );

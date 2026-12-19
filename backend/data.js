@@ -5,7 +5,7 @@ export const allProducts = [
     category: "fashion",
     price: 2500,
     stock: 12,
-    images: ["https://res.cloudinary.com/r484dugg/image/upload/v1784708126/tortmx6c52fxktzxpcpk.jpg"]
+    images: ["https://res.cloudinary.com/r484dugg/image/upload/v1784707994/Blue_top_full_sleev_with_White_full_length_skirt_with_flowers_over_it_hu7abl.jpg"]
   },
   {
     name: "Milk Skin Soothing Toner (TIRTIR)",

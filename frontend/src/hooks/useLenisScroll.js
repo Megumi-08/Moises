@@ -1,9 +1,11 @@
 import { useEffect } from 'react';
 import Lenis from 'lenis';
-import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-
-gsap.registerPlugin(ScrollTrigger);
+import {
+  initAnimationEngine,
+  isReducedMotionPreferred,
+  registerTickerTask,
+  ScrollTrigger,
+} from '../lib/animationEngine';
 
 let activeLenis = null;
 
@@ -38,31 +40,35 @@ export function scrollToAnchor(target, options = {}) {
 
 export function useLenisScroll(enabled = true) {
   useEffect(() => {
-    if (!enabled) return undefined;
-    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReducedMotion) return undefined;
+    initAnimationEngine();
+
+    if (!enabled || isReducedMotionPreferred()) {
+      return undefined;
+    }
 
     const lenis = new Lenis({
-      duration: 1.12,
+      duration: 1.08,
       easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
       orientation: 'vertical',
       gestureOrientation: 'vertical',
       smoothWheel: true,
       wheelMultiplier: 0.92,
-      touchMultiplier: 1.35,
+      touchMultiplier: 1.25,
+      prevent: (node) =>
+        Boolean(
+          node?.closest?.(
+            '[data-lenis-prevent], .bread-crumb-toggle-mobile-viewport, .ds-overlay-backdrop, .ds-modal'
+          )
+        ),
     });
 
     activeLenis = lenis;
     lenis.on('scroll', ScrollTrigger.update);
 
-    const tick = (time) => {
+    const removeTicker = registerTickerTask((time) => {
       lenis.raf(time * 1000);
-    };
+    });
 
-    gsap.ticker.add(tick);
-    gsap.ticker.lagSmoothing(0);
-
-    // Pause Lenis cleanly whenever a Modal or Drawer locks body scroll
     const bodyObserver = new MutationObserver(() => {
       if (document.body.style.overflow === 'hidden') {
         lenis.stop();
@@ -78,7 +84,7 @@ export function useLenisScroll(enabled = true) {
 
     return () => {
       bodyObserver.disconnect();
-      gsap.ticker.remove(tick);
+      removeTicker();
       lenis.destroy();
       if (activeLenis === lenis) {
         activeLenis = null;

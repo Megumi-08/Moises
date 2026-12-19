@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { useNavigate, Link } from 'react-router-dom';
-import { toast } from 'react-toastify';
+import { toast } from '../lib/notify';
 import {
   ArrowLeft,
   ArrowRight,
@@ -308,7 +308,7 @@ function Checkout() {
           <EmptyState
             icon={<ShoppingBag size={26} strokeWidth={1.6} />}
             title="Your bag is empty"
-            description="Add pieces from the atelier before proceeding to checkout."
+            description="Add pieces from the catalog before proceeding to checkout."
             action={
               <Button variant="primary" size="md" onClick={() => navigate('/shop')}>
                 Browse Collection

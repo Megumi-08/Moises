@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
-import { toast } from 'react-toastify';
+import { toast } from '../lib/notify';
 import {
   Mail,
   Lock,
@@ -138,7 +138,7 @@ function Login() {
           className="auth-box glassmorphism auth-box--butterflies"
           aria-labelledby="login-heading"
         >
-          <p className="auth-eyebrow">Moises Atelier</p>
+          <p className="auth-eyebrow">Moises</p>
           <h1 id="login-heading" className="auth-main-title">
             Welcome back
           </h1>

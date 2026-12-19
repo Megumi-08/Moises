@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import { Heart, ShoppingBag, Star } from 'lucide-react';
-import { toast } from 'react-toastify';
+import { ShoppingBag, Star } from 'lucide-react';
+import { toast } from '../lib/notify';
 import { addToCart } from '../redux/cartSlice';
 import { addToCloudWishlist, removeFromCloudWishlist } from '../redux/wishlistSlice';
 import SpotlightCard from './reactbits/SpotlightCard';
-import { IconButton, Button, Badge } from './ui';
+import { Button, Badge, WishlistHeartButton } from './ui';
 
-function ProductCard({ product, layout = 'grid', className = '' }) {
+function ProductCard({ product, layout = 'grid', className = '', style = {} }) {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const [imgError, setImgError] = useState(false);
@@ -48,7 +48,6 @@ function ProductCard({ product, layout = 'grid', className = '' }) {
   };
 
   const handleToggleWishlist = (e) => {
-    e.preventDefault();
     e.stopPropagation();
 
     if (!userInfo) {
@@ -59,18 +58,16 @@ function ProductCard({ product, layout = 'grid', className = '' }) {
 
     if (inWishlist) {
       dispatch(removeFromCloudWishlist(product));
-      toast.info('Removed from wishlist');
     } else {
       dispatch(addToCloudWishlist(product));
-      toast.success('Saved to wishlist');
     }
   };
 
   const stockLabel =
     isOutOfStock
-      ? 'Sold Out'
+      ? 'Out of Stock'
       : product.stock <= 5
-        ? 'Limited Stock'
+        ? `Only ${product.stock} left`
         : 'In Stock';
 
   const primarySrc = product.images && product.images.length > 0 ? product.images[0] : '';
@@ -82,6 +79,7 @@ function ProductCard({ product, layout = 'grid', className = '' }) {
   return (
     <SpotlightCard
       className={`moises-product-card ${layout === 'list' ? 'moises-product-card--list' : ''} ${className}`}
+      style={style}
     >
       <div className="moises-product-card__media">
         <Link to={`/product/${product._id}`} className="moises-product-card__image-link">
@@ -90,6 +88,7 @@ function ProductCard({ product, layout = 'grid', className = '' }) {
               <img
                 src={primarySrc}
                 alt={product.name}
+                decoding="async"
                 referrerPolicy="no-referrer"
                 loading="lazy"
                 onError={() => setImgError(true)}
@@ -99,6 +98,7 @@ function ProductCard({ product, layout = 'grid', className = '' }) {
                 <img
                   src={secondarySrc}
                   alt={`${product.name} alternate view`}
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   loading="lazy"
                   onError={() => setSecondaryImgError(true)}
@@ -120,15 +120,13 @@ function ProductCard({ product, layout = 'grid', className = '' }) {
           </div>
         )}
 
-        <IconButton
-          size="md"
-          active={inWishlist}
-          aria-label={inWishlist ? 'Remove from wishlist' : 'Add to wishlist'}
-          onClick={handleToggleWishlist}
+        <WishlistHeartButton
+          checked={inWishlist}
+          ariaLabel={inWishlist ? 'Remove from wishlist' : 'Add to wishlist'}
+          onToggle={handleToggleWishlist}
+          size="card"
           className="moises-product-card__wish"
-        >
-          <Heart size={16} fill={inWishlist ? 'currentColor' : 'none'} strokeWidth={1.75} />
-        </IconButton>
+        />
 
         {layout === 'grid' && (
           <div className="moises-product-card__quick-bar">
@@ -182,7 +180,17 @@ function ProductCard({ product, layout = 'grid', className = '' }) {
           <div className="moises-product-card__meta">
             <span>{product.category}</span>
             <span aria-hidden="true">·</span>
-            <span>{stockLabel}</span>
+            <span
+              className={
+                isOutOfStock
+                  ? 'is-out-of-stock'
+                  : product.stock <= 5
+                    ? 'is-low-stock'
+                    : ''
+              }
+            >
+              {stockLabel}
+            </span>
           </div>
 
           <h3 className="moises-product-card__title">{product.name}</h3>
@@ -205,7 +213,7 @@ function ProductCard({ product, layout = 'grid', className = '' }) {
 
             {hasRating && (
               <span className="moises-product-card__rating tabular-nums">
-                <Star size={13} fill="#C69749" color="#C69749" />
+                <Star size={13} fill="#B68A45" color="#B68A45" />
                 <span>{Number(product.ratings || 0).toFixed(1)}</span>
                 {product.numReviews > 0 && (
                   <span className="moises-product-card__reviews">({product.numReviews})</span>

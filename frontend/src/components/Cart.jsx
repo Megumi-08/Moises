@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useSelector, useDispatch } from 'react-redux';
 import { Trash2, Plus, Minus, ArrowRight, ShoppingBag, Heart, ShieldCheck, Truck } from 'lucide-react';
-import { toast } from 'react-toastify';
+import { toast } from '../lib/notify';
 import { removeFromCart, decreaseCart, increaseCart, clearCart } from '../redux/cartSlice';
 import { Button, EmptyState } from './ui';
 
@@ -105,104 +105,112 @@ function Cart() {
           />
         ) : (
           <div className="moises-cart__grid">
-            {/* LEFT: Cart Items List */}
+            {/* LEFT: Bounded Scrollable Cart Items List */}
             <div className="moises-cart__items">
-              {cartItems.map((item) => {
-                const imgSrc = item.images && item.images.length > 0 ? item.images[0] : item.image;
-                const qty = item.cartQuantity || 1;
-                const lineTotal = Number(item.price || 0) * qty;
-                const hasError = Boolean(imgErrors[item._id]);
+              <div
+                className="moises-cart__scroll"
+                role="region"
+                aria-label="Shopping bag items"
+                data-lenis-prevent="true"
+              >
+                {cartItems.map((item) => {
+                  const imgSrc = item.images && item.images.length > 0 ? item.images[0] : item.image;
+                  const qty = item.cartQuantity || 1;
+                  const lineTotal = Number(item.price || 0) * qty;
+                  const hasError = Boolean(imgErrors[item._id]);
 
-                return (
-                  <article key={`${item._id}-${item.size || 'std'}`} className="moises-cart-item">
-                    <Link to={`/product/${item._id}`} className="moises-cart-item__media">
-                      {imgSrc && !hasError ? (
-                        <img
-                          src={imgSrc}
-                          alt={item.name}
-                          referrerPolicy="no-referrer"
-                          onError={() =>
-                            setImgErrors((prev) => ({ ...prev, [item._id]: true }))
-                          }
-                          className="moises-cart-item__img"
-                        />
-                      ) : (
-                        <div className="moises-product-card__fallback">
-                          <span className="moises-product-card__fallback-cat">{item.category}</span>
-                        </div>
-                      )}
-                    </Link>
+                  return (
+                    <article key={`${item._id}-${item.size || 'std'}`} className="moises-cart-item">
+                      <Link to={`/product/${item._id}`} className="moises-cart-item__media">
+                        {imgSrc && !hasError ? (
+                          <img
+                            src={imgSrc}
+                            alt={item.name}
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            onError={() =>
+                              setImgErrors((prev) => ({ ...prev, [item._id]: true }))
+                            }
+                            className="moises-cart-item__img"
+                          />
+                        ) : (
+                          <div className="moises-product-card__fallback">
+                            <span className="moises-product-card__fallback-cat">{item.category}</span>
+                          </div>
+                        )}
+                      </Link>
 
-                    <div className="moises-cart-item__details">
-                      <div className="moises-cart-item__top">
-                        <div>
-                          <div className="moises-cart-item__meta">
-                            <span className="is-capitalize">{item.category || 'Collection'}</span>
-                            {item.size && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span>Size: {item.size}</span>
-                              </>
-                            )}
-                            {item.color && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span>{item.color}</span>
-                              </>
+                      <div className="moises-cart-item__details">
+                        <div className="moises-cart-item__top">
+                          <div>
+                            <div className="moises-cart-item__meta">
+                              <span className="is-capitalize">{item.category || 'Collection'}</span>
+                              {item.size && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span>Size: {item.size}</span>
+                                </>
+                              )}
+                              {item.color && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span>{item.color}</span>
+                                </>
+                              )}
+                            </div>
+                            <Link to={`/product/${item._id}`} className="moises-cart-item__title">
+                              {item.name}
+                            </Link>
+                          </div>
+
+                          <div className="moises-cart-item__pricing">
+                            <span className="moises-cart-item__line-total tabular-nums">
+                              ₹{lineTotal.toLocaleString()}
+                            </span>
+                            {qty > 1 && (
+                              <span className="moises-cart-item__unit tabular-nums">
+                                ₹{Number(item.price || 0).toLocaleString()} each
+                              </span>
                             )}
                           </div>
-                          <Link to={`/product/${item._id}`} className="moises-cart-item__title">
-                            {item.name}
-                          </Link>
                         </div>
 
-                        <div className="moises-cart-item__pricing">
-                          <span className="moises-cart-item__line-total tabular-nums">
-                            ₹{lineTotal.toLocaleString()}
-                          </span>
-                          {qty > 1 && (
-                            <span className="moises-cart-item__unit tabular-nums">
-                              ₹{Number(item.price || 0).toLocaleString()} each
-                            </span>
-                          )}
-                        </div>
-                      </div>
+                        <div className="moises-cart-item__controls">
+                          <div className="moises-cart-item__stepper" role="group" aria-label={`Quantity for ${item.name}`}>
+                            <button
+                              type="button"
+                              aria-label="Decrease quantity"
+                              onClick={() => handleDecrease(item)}
+                              className="moises-cart-item__step-btn"
+                            >
+                              <Minus size={14} />
+                            </button>
+                            <span className="moises-cart-item__qty slashed-zero">{qty}</span>
+                            <button
+                              type="button"
+                              aria-label="Increase quantity"
+                              onClick={() => handleIncrease(item)}
+                              className="moises-cart-item__step-btn"
+                            >
+                              <Plus size={14} />
+                            </button>
+                          </div>
 
-                      <div className="moises-cart-item__controls">
-                        <div className="moises-cart-item__stepper" role="group" aria-label={`Quantity for ${item.name}`}>
                           <button
                             type="button"
-                            aria-label="Decrease quantity"
-                            onClick={() => handleDecrease(item)}
-                            className="moises-cart-item__step-btn"
+                            onClick={() => handleRemove(item)}
+                            className="moises-cart-item__remove"
+                            aria-label={`Remove ${item.name} from bag`}
                           >
-                            <Minus size={14} />
-                          </button>
-                          <span className="moises-cart-item__qty tabular-nums">{qty}</span>
-                          <button
-                            type="button"
-                            aria-label="Increase quantity"
-                            onClick={() => handleIncrease(item)}
-                            className="moises-cart-item__step-btn"
-                          >
-                            <Plus size={14} />
+                            <Trash2 size={15} strokeWidth={1.75} />
+                            <span>Remove</span>
                           </button>
                         </div>
-
-                        <button
-                          type="button"
-                          onClick={() => handleRemove(item)}
-                          className="moises-cart-item__remove"
-                          aria-label={`Remove ${item.name} from bag`}
-                        >
-                          <Trash2 size={15} strokeWidth={1.75} />
-                          <span>Remove</span>
-                        </button>
                       </div>
-                    </div>
-                  </article>
-                );
-              })}
+                    </article>
+                  );
+                })}
+              </div>
 
               <div className="moises-cart__continue">
                 <Link to="/shop" className="moises-editorial__text-link">

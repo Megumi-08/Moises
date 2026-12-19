@@ -17,6 +17,8 @@ import {
   KpiRingGauge,
 } from './AdminCharts';
 import { LoadingSkeleton, EmptyState } from '../components/ui';
+import AdminErrorBanner from './AdminErrorBanner';
+import { CountUpNumber, RevealHeadline } from './AdminMotion';
 
 const PERIOD_OPTIONS = [
   { id: '7d', label: '7 Days' },
@@ -61,6 +63,10 @@ export default function AdminOverviewSection({
   onPeriodChange,
   overview,
   loading,
+  error,
+  isAuthError,
+  onRetry,
+  onReauth,
   onNavigate,
   onInspectOrder,
   onStatusChange,
@@ -107,9 +113,11 @@ export default function AdminOverviewSection({
       <section className="moises-admin-welcome" aria-label="Dashboard header">
         <div className="moises-admin-welcome__copy">
           <p className="moises-admin-welcome__kicker">{storeName} · Overview</p>
-          <h1 className="moises-admin-welcome__title">
-            Welcome back, {userInfo?.name?.split(' ')[0] || 'Admin'}
-          </h1>
+          <RevealHeadline
+            text={`Welcome back, ${userInfo?.name?.split(' ')[0] || 'Admin'}`}
+            as="h1"
+            className="moises-admin-welcome__title"
+          />
           <p className="moises-admin-welcome__sub">
             Live storefront revenue, fulfillment activity, and stock levels across {periodLabel.toLowerCase()}.
           </p>
@@ -155,15 +163,34 @@ export default function AdminOverviewSection({
         </div>
       </section>
 
-      {/* 6 Summary Metric Cards (Real Backend Data Only) */}
-      <section className="moises-admin-kpi-grid" aria-label="Key store metrics">
-        {loading ? (
-          Array.from({ length: 6 }).map((_, idx) => (
-            <div key={idx} className="moises-admin-kpi-card">
-              <LoadingSkeleton variant="text" lines={3} />
-            </div>
-          ))
-        ) : (
+      <AdminErrorBanner
+        error={error}
+        isAuthError={isAuthError}
+        onRetry={onRetry}
+        onReauth={onReauth}
+      />
+
+      {error && !overview && !loading ? (
+        <section className="moises-admin-pane" aria-label="Overview unavailable">
+          <EmptyState
+            icon={AlertTriangle}
+            title="Unable to load store metrics"
+            description={error}
+            actionLabel={onRetry ? 'Retry' : undefined}
+            onAction={onRetry}
+          />
+        </section>
+      ) : (
+        <>
+          {/* 6 Summary Metric Cards (Real Backend Data Only) */}
+          <section className="moises-admin-kpi-grid" aria-label="Key store metrics">
+            {loading ? (
+              Array.from({ length: 6 }).map((_, idx) => (
+                <div key={idx} className="moises-admin-kpi-card">
+                  <LoadingSkeleton count={3} height="15px" />
+                </div>
+              ))
+            ) : (
           <>
             <article className="moises-admin-kpi-card">
               <div className="moises-admin-kpi-card__top">
@@ -180,7 +207,7 @@ export default function AdminOverviewSection({
               <div className="moises-admin-kpi-card__body">
                 <div>
                   <strong className="moises-admin-kpi-card__value tabular-nums">
-                    ₹{Math.round(metrics.totalRevenue || 0).toLocaleString()}
+                    <CountUpNumber value={Math.round(metrics.totalRevenue || 0)} prefix="₹" />
                   </strong>
                   <p className="moises-admin-kpi-card__meta tabular-nums">
                     Avg order ₹{Math.round(metrics.averageOrderValue || 0).toLocaleString()}
@@ -205,7 +232,7 @@ export default function AdminOverviewSection({
               <div className="moises-admin-kpi-card__body">
                 <div>
                   <strong className="moises-admin-kpi-card__value tabular-nums">
-                    {metrics.totalOrders}
+                    <CountUpNumber value={metrics.totalOrders} />
                   </strong>
                   <p className="moises-admin-kpi-card__meta tabular-nums">
                     {metrics.fulfillmentRate}% fulfilled
@@ -230,7 +257,7 @@ export default function AdminOverviewSection({
               <div className="moises-admin-kpi-card__body">
                 <div>
                   <strong className="moises-admin-kpi-card__value tabular-nums">
-                    {metrics.totalCustomers}
+                    <CountUpNumber value={metrics.totalCustomers} />
                   </strong>
                   <p className="moises-admin-kpi-card__meta tabular-nums">
                     {metrics.registeredUsers} total accounts
@@ -262,7 +289,7 @@ export default function AdminOverviewSection({
               <div className="moises-admin-kpi-card__body">
                 <div>
                   <strong className="moises-admin-kpi-card__value tabular-nums">
-                    {metrics.totalProducts}
+                    <CountUpNumber value={metrics.totalProducts} />
                   </strong>
                   <p className="moises-admin-kpi-card__meta tabular-nums">
                     {(overview?.categoryBreakdown || []).length} categories
@@ -287,7 +314,7 @@ export default function AdminOverviewSection({
               <div className="moises-admin-kpi-card__body">
                 <div>
                   <strong className="moises-admin-kpi-card__value tabular-nums">
-                    {metrics.pendingOrders}
+                    <CountUpNumber value={metrics.pendingOrders} />
                   </strong>
                   <p className="moises-admin-kpi-card__meta">
                     {metrics.pendingOrders > 0 ? 'Awaiting dispatch' : 'Queue clear'}
@@ -319,7 +346,7 @@ export default function AdminOverviewSection({
               <div className="moises-admin-kpi-card__body">
                 <div>
                   <strong className="moises-admin-kpi-card__value tabular-nums">
-                    {metrics.lowStockProducts}
+                    <CountUpNumber value={metrics.lowStockProducts} />
                   </strong>
                   <p className="moises-admin-kpi-card__meta tabular-nums">
                     {metrics.outOfStockProducts} out of stock
@@ -389,7 +416,7 @@ export default function AdminOverviewSection({
           </div>
 
           {loading ? (
-            <LoadingSkeleton variant="table" lines={5} />
+            <LoadingSkeleton count={5} height="28px" />
           ) : recentOrders.length === 0 ? (
             <EmptyState
               icon={ShoppingBag}
@@ -519,7 +546,7 @@ export default function AdminOverviewSection({
             </div>
 
             {loading ? (
-              <LoadingSkeleton variant="text" lines={5} />
+              <LoadingSkeleton count={5} height="22px" />
             ) : bestSelling.length === 0 ? (
               <EmptyState
                 icon={TrendingUp}
@@ -571,7 +598,7 @@ export default function AdminOverviewSection({
             </div>
 
             {loading ? (
-              <LoadingSkeleton variant="text" lines={4} />
+              <LoadingSkeleton count={4} height="22px" />
             ) : inventoryAlerts.length === 0 ? (
               <EmptyState
                 icon={Package}
@@ -610,6 +637,8 @@ export default function AdminOverviewSection({
           </section>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

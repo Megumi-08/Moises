@@ -30,21 +30,25 @@ const SearchBox = () => {
             height: var(--size-button);
             font-size: 15px;
             border: none;
-            color: #fff;
-            outline: none;
+            color: #FAF8F5;
             width: var(--size-button);
             transition: all ease 0.3s;
-            background-color: #191A1E;
-            box-shadow: 1.5px 1.5px 3px rgba(0,0,0,0.2), -1.5px -1.5px 3px rgba(255,255,255,0.1);
+            background-color: #1C1917;
+            box-shadow: 1.5px 1.5px 3px rgba(24, 18, 12, 0.28), -1.5px -1.5px 3px rgba(250, 248, 245, 0.1);
             border-radius: 50px;
             cursor: pointer;
+          }
+
+          .animated-search-input:focus-visible {
+            outline: 2px solid #B68A45;
+            outline-offset: 2px;
           }
 
           .animated-search-input:focus,
           .animated-search-input:not(:invalid) {
             width: 200px;
             cursor: text;
-            box-shadow: inset 1.5px 1.5px 3px rgba(0,0,0,0.5), inset -1.5px -1.5px 3px rgba(255,255,255,0.1);
+            box-shadow: inset 1.5px 1.5px 3px rgba(24, 18, 12, 0.5), inset -1.5px -1.5px 3px rgba(250, 248, 245, 0.1);
           }
 
           .animated-search-input:focus + .animated-search-icon,

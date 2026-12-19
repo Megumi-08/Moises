@@ -1,29 +1,27 @@
 import Product from '../models/Product.js';
 import { isDbConnected, mockProducts, nextMockId } from '../mockStore.js';
+import { searchCatalogProducts } from '../utils/productSearch.js';
+import { loadActiveFeedConfigDoc } from './feedController.js';
+import { applyFeedConfigToProducts } from '../utils/feedCustomize.js';
 
 // @desc    Fetch all products (with search, filter, pagination)
 // @route   GET /api/products
 // @access  Public
 export const getProducts = async (req, res) => {
   try {
-    const pageSize = 12;
+    const requestedSize = Number(req.query.pageSize);
+    const pageSize =
+      Number.isFinite(requestedSize) && requestedSize >= 1 && requestedSize <= 24
+        ? Math.floor(requestedSize)
+        : 12;
     const page = Number(req.query.pageNumber) || 1;
+    const kw = (req.query.keyword || '').trim();
+    const cat = (req.query.category || '').trim();
+    const feedConfig = await loadActiveFeedConfigDoc().catch(() => null);
 
     if (!isDbConnected()) {
-      const kw = (req.query.keyword || '').trim().toLowerCase();
-      const cat = req.query.category || '';
-
-      const filtered = mockProducts.filter((p) => {
-        if (cat && p.category !== cat) return false;
-        if (kw) {
-          return (
-            p.name.toLowerCase().includes(kw) ||
-            p.description.toLowerCase().includes(kw) ||
-            p.category.toLowerCase().includes(kw)
-          );
-        }
-        return true;
-      });
+      const synchronizedCatalog = applyFeedConfigToProducts(mockProducts, feedConfig);
+      const filtered = searchCatalogProducts(synchronizedCatalog, { keyword: kw, category: cat });
 
       const count = filtered.length;
       const products = filtered.slice(pageSize * (page - 1), pageSize * page);
@@ -36,20 +34,25 @@ export const getProducts = async (req, res) => {
       });
     }
 
-    const keyword = req.query.keyword
-      ? {
-          $or: [
-            { name: { $regex: req.query.keyword, $options: 'i' } },
-            { description: { $regex: req.query.keyword, $options: 'i' } },
-            { category: { $regex: req.query.keyword, $options: 'i' } },
-          ],
-        }
-      : {};
+    const categoryQuery = cat ? { category: cat } : {};
 
-    const category = req.query.category ? { category: req.query.category } : {};
+    if (kw || feedConfig) {
+      const allDbProducts = await Product.find({}).sort({ createdAt: -1 }).lean();
+      const synchronizedCatalog = applyFeedConfigToProducts(allDbProducts, feedConfig);
+      const filtered = searchCatalogProducts(synchronizedCatalog, { keyword: kw, category: cat });
+      const count = filtered.length;
+      const products = filtered.slice(pageSize * (page - 1), pageSize * page);
 
-    const count = await Product.countDocuments({ ...keyword, ...category });
-    const products = await Product.find({ ...keyword, ...category })
+      return res.json({
+        products,
+        page,
+        pages: Math.max(1, Math.ceil(count / pageSize)),
+        totalProducts: count,
+      });
+    }
+
+    const count = await Product.countDocuments(categoryQuery);
+    const products = await Product.find(categoryQuery)
       .sort({ createdAt: -1 })
       .limit(pageSize)
       .skip(pageSize * (page - 1));
@@ -57,7 +60,7 @@ export const getProducts = async (req, res) => {
     res.json({
       products,
       page,
-      pages: Math.ceil(count / pageSize),
+      pages: Math.max(1, Math.ceil(count / pageSize)),
       totalProducts: count,
     });
   } catch (error) {
@@ -70,10 +73,20 @@ export const getProducts = async (req, res) => {
 // @access  Public
 export const getProductById = async (req, res) => {
   try {
+    const feedConfig = await loadActiveFeedConfigDoc().catch(() => null);
+
     if (!isDbConnected()) {
-      const product = mockProducts.find((p) => p._id === req.params.id);
+      const synchronizedCatalog = applyFeedConfigToProducts(mockProducts, feedConfig);
+      const product = synchronizedCatalog.find((p) => String(p._id) === String(req.params.id));
       if (product) return res.json(product);
       return res.status(404).json({ message: 'Product not found' });
+    }
+
+    if (feedConfig) {
+      const allDbProducts = await Product.find({}).lean();
+      const synchronizedCatalog = applyFeedConfigToProducts(allDbProducts, feedConfig);
+      const synced = synchronizedCatalog.find((p) => String(p._id) === String(req.params.id));
+      if (synced) return res.json(synced);
     }
 
     const product = await Product.findById(req.params.id);

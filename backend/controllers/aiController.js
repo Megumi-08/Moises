@@ -1,120 +1,206 @@
-import { GoogleGenAI, Type } from '@google/genai';
 import Product from '../models/Product.js';
 import { isDbConnected, mockProducts } from '../mockStore.js';
+import { resolveSuggestedProducts } from '../utils/stylistCatalog.js';
+import {
+  DEFAULT_FOLLOWUPS,
+  DEFAULT_PROVIDER_ID,
+  buildStylistPromptBundle,
+  getProviderDefinition,
+  getPublicProviderCatalog,
+  invokeStylistProvider,
+  mapProviderError,
+  redactSecrets,
+  validateProviderCredentials,
+} from '../utils/aiProviders.js';
 
-export const askAiStylist = async (req, res) => {
-  try {
-    const { message, history = [] } = req.body;
+const modelCooldownUntil = new Map();
 
-    if (!process.env.GEMINI_API_KEY) {
-      return res.status(503).json({
-        text: 'GEMINI_API_KEY is not configured. Please add your Gemini API key in Settings > Secrets.',
-        suggestedProducts: [],
-      });
-    }
+const getSharedGeminiApiKey = () =>
+  String(process.env.GEMINI_API_KEYY || process.env.GEMINI_API_KEY || '').trim();
 
-    // 1. Fetch the catalog from MongoDB or in-memory fallback
-    const products = isDbConnected()
-      ? await Product.find({}).select('_id name category price description')
-      : mockProducts.map(({ _id, name, category, price, description }) => ({
-          _id,
-          name,
-          category,
-          price,
-          description,
-        }));
-
-    // 2. Initialize @google/genai client
-    const ai = new GoogleGenAI({
-      apiKey: process.env.GEMINI_API_KEY,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
-
-    // 3. System instruction with catalog
-    const systemInstruction = `You are "Moises AI Stylist", a highly professional, elegant fashion consultant at Moises Shop.
-Personality: sophisticated, friendly, expert in styling, trending fits, and coordinates.
-Tone: warm, platonic, chic, inspiring.
-
-Here is the EXACT catalog of active products in our store:
-${JSON.stringify(products, null, 2)}
-
-INSTRUCTIONS:
-1. Answer the user's fashion/styling query using short, punchy Markdown (bolding, lists).
-2. Recommend 1 to 3 products from the catalog that fit their query perfectly.
-3. If the user is just saying "Hi", greeting you, or asking a non-shopping question, be polite and conversational, and simply return an empty array [] for suggestedProductIds.
-4. You MUST ALWAYS respond with a JSON object matching this schema EXACTLY:
-{
-  "text": "Your elegant markdown styling advice or greeting",
-  "suggestedProductIds": ["ID_1", "ID_2"]
+async function loadCatalogProducts() {
+  if (isDbConnected()) {
+    return Product.find({})
+      .select('_id name category price stock ratings numReviews description images createdAt')
+      .lean();
+  }
+  return mockProducts.map((item) => ({
+    _id: item._id,
+    name: item.name,
+    category: item.category,
+    price: item.price,
+    stock: item.stock,
+    ratings: item.ratings || 0,
+    numReviews: item.numReviews || 0,
+    description: item.description,
+    images: item.images || [],
+    createdAt: item.createdAt,
+  }));
 }
-5. CRITICAL: Only use the exact '_id' strings from the catalog provided. Do not make up IDs.`;
 
-    // 4. Format history for Gemini
-    const formattedHistory = (Array.isArray(history) ? history : [])
-      .filter((msg) => msg && msg.text)
-      .map((msg) => ({
-        role: msg.role === 'ai' ? 'model' : 'user',
-        parts: [{ text: msg.text }],
-      }));
+export const getAiProviders = async (_req, res) => {
+  const sharedGeminiConfigured = Boolean(getSharedGeminiApiKey());
+  return res.json(getPublicProviderCatalog({ sharedGeminiConfigured }));
+};
 
-    // Ensure the latest user message is included at the end
-    const lastMsg = formattedHistory[formattedHistory.length - 1];
-    if (!lastMsg || lastMsg.role !== 'user' || lastMsg.parts[0]?.text !== message) {
-      formattedHistory.push({
-        role: 'user',
-        parts: [{ text: message }],
-      });
-    }
+export const validateAiProvider = async (req, res) => {
+  const provider = String(req.body?.provider || '').trim().toLowerCase();
+  const model = String(req.body?.model || '').trim();
+  const headerKey = String(req.get('x-provider-api-key') || '').trim();
+  const apiKey = String(req.body?.apiKey || headerKey || '').trim();
 
-    // 5. Generate response
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: formattedHistory,
-      config: {
-        systemInstruction,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            text: { type: Type.STRING },
-            suggestedProductIds: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING },
-            },
-          },
-          required: ['text', 'suggestedProductIds'],
-        },
-      },
-    });
-
-    const aiResponse = JSON.parse((response.text ?? '{}').trim());
-
-    // 6. Fetch full product data for suggested IDs
-    let suggestedProducts = [];
-    if (Array.isArray(aiResponse.suggestedProductIds) && aiResponse.suggestedProductIds.length > 0) {
-      if (isDbConnected()) {
-        suggestedProducts = await Product.find({
-          _id: { $in: aiResponse.suggestedProductIds },
-        });
-      } else {
-        const idSet = new Set(aiResponse.suggestedProductIds.map(String));
-        suggestedProducts = mockProducts.filter((p) => idSet.has(String(p._id)));
-      }
-    }
-
-    res.json({
-      text: aiResponse.text || '',
-      suggestedProducts,
+  try {
+    const result = await validateProviderCredentials({ provider, model, apiKey });
+    return res.status(result.status).json({
+      valid: result.valid,
+      code: result.code,
+      provider: result.provider,
+      providerName: result.providerName || '',
+      model: result.model,
+      message: result.message,
     });
   } catch (error) {
-    console.error('AI Stylist Error:', error);
-    res.status(500).json({
-      text: 'I apologize, my styling servers are currently experiencing a surge of traffic! Please give me just a moment and try asking again.',
+    const safeMsg = redactSecrets(error?.message || '', [apiKey]);
+    console.error('AI Provider Validate Error:', error?.status || '', safeMsg);
+    return res.status(502).json({
+      valid: false,
+      code: 'PROVIDER_UNAVAILABLE',
+      provider,
+      model,
+      message: 'Could not validate credentials right now. Please try again.',
+    });
+  }
+};
+
+export const askAiStylist = async (req, res) => {
+  const providerConfig = req.body?.providerConfig || {};
+  const requestedProvider = String(
+    providerConfig?.provider || DEFAULT_PROVIDER_ID
+  )
+    .trim()
+    .toLowerCase();
+  const requestedModel = String(providerConfig?.model || '').trim();
+  const headerKey = String(req.get('x-provider-api-key') || '').trim();
+  const customApiKey = String(providerConfig?.apiKey || headerKey || '').trim();
+
+  const isCustomKey = Boolean(customApiKey);
+  const isSharedDefault = !isCustomKey && requestedProvider === DEFAULT_PROVIDER_ID;
+  const resolvedApiKey = isCustomKey
+    ? customApiKey
+    : isSharedDefault
+      ? getSharedGeminiApiKey()
+      : '';
+
+  try {
+    const rawMessage = req.body?.message;
+    const message = typeof rawMessage === 'string' ? rawMessage.trim() : '';
+    const history = req.body?.history;
+
+    if (!message) {
+      return res.status(400).json({
+        error: true,
+        code: 'EMPTY_MESSAGE',
+        text: 'Please describe what occasion, piece, or skincare goal you would like help styling.',
+        suggestedProducts: [],
+        followUpPrompts: DEFAULT_FOLLOWUPS,
+      });
+    }
+
+    const providerDef = getProviderDefinition(requestedProvider);
+    if (!providerDef) {
+      return res.status(400).json({
+        error: true,
+        code: 'INVALID_PROVIDER',
+        provider: requestedProvider,
+        canOfferFallback: false,
+        text: 'The selected AI provider is not supported. Choose Google Gemini, OpenAI, Anthropic, or OpenRouter.',
+        suggestedProducts: [],
+        followUpPrompts: DEFAULT_FOLLOWUPS,
+      });
+    }
+
+    if (!resolvedApiKey) {
+      const missingMapped = mapProviderError(
+        { code: 'MISSING_API_KEY' },
+        { provider: requestedProvider, isSharedDefault }
+      );
+      return res.status(missingMapped.status).json({
+        error: true,
+        code: missingMapped.code,
+        provider: missingMapped.provider,
+        providerName: missingMapped.providerName,
+        canOfferFallback: true,
+        usedSharedDefault: isSharedDefault,
+        text: missingMapped.text,
+        suggestedProducts: [],
+        followUpPrompts: DEFAULT_FOLLOWUPS,
+      });
+    }
+
+    const products = await loadCatalogProducts();
+    const { compiledInput, systemInstruction, jsonContractInstruction } =
+      buildStylistPromptBundle({
+        products,
+        message,
+        history,
+      });
+
+    const appOrigin =
+      String(req.get('origin') || '').trim() || 'https://moises.store';
+
+    const outcome = await invokeStylistProvider({
+      provider: requestedProvider,
+      model: requestedModel || providerDef.defaultModel,
+      apiKey: resolvedApiKey,
+      isSharedDefault,
+      compiledInput,
+      systemInstruction,
+      jsonContractInstruction,
+      cooldownMap: isSharedDefault ? modelCooldownUntil : undefined,
+      appOrigin,
+    });
+
+    const parsed = outcome.parsed || {};
+    const suggestedProducts = resolveSuggestedProducts(parsed.suggestedProductIds, products, 4);
+    const followUpPrompts =
+      Array.isArray(parsed.followUpPrompts) && parsed.followUpPrompts.length > 0
+        ? parsed.followUpPrompts
+            .map((item) => String(item || '').trim())
+            .filter(Boolean)
+            .slice(0, 4)
+        : DEFAULT_FOLLOWUPS;
+
+    return res.json({
+      error: false,
+      provider: outcome.provider,
+      providerName: outcome.providerName,
+      model: outcome.model,
+      usedSharedDefault: isSharedDefault,
+      text:
+        String(parsed.text || '').trim() ||
+        'Here are tailored selections curated from the Moises catalog.',
+      suggestedProducts,
+      followUpPrompts,
+      catalogCount: products.length,
+    });
+  } catch (error) {
+    const safeErrMsg = redactSecrets(error?.message || '', [resolvedApiKey]);
+    console.error('AI Stylist Error:', error?.status || '', safeErrMsg);
+    const mapped = mapProviderError(error, {
+      provider: requestedProvider,
+      isSharedDefault,
+      secret: resolvedApiKey,
+    });
+    return res.status(mapped.status).json({
+      error: true,
+      code: mapped.code,
+      provider: mapped.provider,
+      providerName: mapped.providerName,
+      canOfferFallback: mapped.canOfferFallback,
+      usedSharedDefault: isSharedDefault,
+      text: mapped.text,
       suggestedProducts: [],
+      followUpPrompts: DEFAULT_FOLLOWUPS,
     });
   }
 };

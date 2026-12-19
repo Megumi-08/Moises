@@ -1,5 +1,5 @@
-import { useRef } from 'react';
-import gsap from 'gsap';
+import { useEffect, useRef } from 'react';
+import { gsap, isReducedMotionPreferred } from '../lib/animationEngine';
 import Magnet from './reactbits/Magnet';
 
 function AnimatedButton({
@@ -15,10 +15,17 @@ function AnimatedButton({
   const btnRef = useRef(null);
   const sheenRef = useRef(null);
 
+  useEffect(() => {
+    const btn = btnRef.current;
+    const sheen = sheenRef.current;
+    return () => {
+      if (btn) gsap.killTweensOf(btn);
+      if (sheen) gsap.killTweensOf(sheen);
+    };
+  }, []);
+
   const handleEnter = () => {
-    if (disabled) return;
-    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReducedMotion) return;
+    if (disabled || isReducedMotionPreferred()) return;
 
     if (sheenRef.current) {
       gsap.fromTo(

@@ -1,8 +1,7 @@
 import { useEffect, useRef } from 'react';
-import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import { gsap, initAnimationEngine, isReducedMotionPreferred } from '../../lib/animationEngine';
 
-gsap.registerPlugin(ScrollTrigger);
+initAnimationEngine();
 
 function SplitText({
   text,
@@ -18,10 +17,7 @@ function SplitText({
 
   useEffect(() => {
     const el = rootRef.current;
-    if (!el) return undefined;
-
-    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReducedMotion) return undefined;
+    if (!el || isReducedMotionPreferred()) return undefined;
 
     const ctx = gsap.context(() => {
       const words = el.querySelectorAll('.rb-split-word');

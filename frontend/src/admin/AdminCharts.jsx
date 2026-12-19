@@ -1,6 +1,7 @@
 import { useState, useId } from 'react';
 import { BarChart3, ShoppingBag, PieChart } from 'lucide-react';
 import { LoadingSkeleton, EmptyState } from '../components/ui';
+import { CountUpNumber } from './AdminMotion';
 
 const formatCurrency = (val) => {
   const num = Number(val || 0);
@@ -42,14 +43,16 @@ export function KpiSparkline({ values = [], color = '#1A1A1A' }) {
           <stop offset="100%" stopColor={color} stopOpacity="0.0" />
         </linearGradient>
       </defs>
-      <polygon points={areaPoints} fill={`url(#${gradId})`} />
+      <polygon points={areaPoints} fill={`url(#${gradId})`} className="moises-admin-spark__area" />
       <polyline
         fill="none"
         stroke={color}
         strokeWidth="1.75"
         strokeLinecap="round"
         strokeLinejoin="round"
+        pathLength="100"
         points={points.join(' ')}
+        className="moises-admin-spark__line"
       />
     </svg>
   );
@@ -70,6 +73,7 @@ export function KpiMiniBars({ values = [], color = '#1A1A1A' }) {
             style={{
               height: `${pct}%`,
               backgroundColor: i === safe.length - 1 ? color : 'rgba(26, 26, 26, 0.16)',
+              '--bar-delay': `${i * 45}ms`,
             }}
           />
         );
@@ -105,6 +109,11 @@ export function KpiRingGauge({ ratio = 0, color = '#1A1A1A' }) {
         strokeDasharray={circumference}
         strokeDashoffset={dashOffset}
         transform="rotate(-90 20 20)"
+        className="moises-admin-ring__progress"
+        style={{
+          '--ring-circ': circumference,
+          '--ring-offset': dashOffset,
+        }}
       />
     </svg>
   );
@@ -123,7 +132,7 @@ export function RevenueChart({ data = [], loading = false, periodLabel = 'Last 3
             <p className="moises-admin-pane__sub">{periodLabel}</p>
           </div>
         </div>
-        <LoadingSkeleton variant="panel" />
+        <LoadingSkeleton count={4} height="34px" />
       </div>
     );
   }
@@ -172,7 +181,9 @@ export function RevenueChart({ data = [], loading = false, periodLabel = 'Last 3
         </div>
         <div className="moises-admin-pane__metric tabular-nums">
           <span>Period total</span>
-          <strong>₹{Math.round(totalRevenue).toLocaleString()}</strong>
+          <strong>
+            <CountUpNumber value={Math.round(totalRevenue)} prefix="₹" />
+          </strong>
         </div>
       </div>
 
@@ -236,10 +247,17 @@ export function RevenueChart({ data = [], loading = false, periodLabel = 'Last 3
                   stroke="#C69749"
                   strokeWidth="1.25"
                   strokeDasharray="5 5"
+                  className="moises-admin-chart-avg"
                 />
               )}
 
-              {areaPath && <path d={areaPath} fill={`url(#${gradId})`} />}
+              {areaPath && (
+                <path
+                  d={areaPath}
+                  fill={`url(#${gradId})`}
+                  className="moises-admin-chart-area"
+                />
+              )}
               {linePath && (
                 <path
                   d={linePath}
@@ -248,6 +266,8 @@ export function RevenueChart({ data = [], loading = false, periodLabel = 'Last 3
                   strokeWidth="2.25"
                   strokeLinecap="round"
                   strokeLinejoin="round"
+                  pathLength="1000"
+                  className="moises-admin-chart-line"
                 />
               )}
 
@@ -285,6 +305,8 @@ export function RevenueChart({ data = [], loading = false, periodLabel = 'Last 3
                       fill={isHovered ? '#C69749' : '#1A1A1A'}
                       stroke="#FFFFFF"
                       strokeWidth="1.75"
+                      className="moises-admin-chart-dot"
+                      style={{ '--dot-delay': `${Math.min(480, idx * 35)}ms` }}
                     />
                     <rect
                       x={pt.x - plotW / Math.max(2, coords.length * 2)}
@@ -340,7 +362,7 @@ export function OrdersChart({ data = [], loading = false, periodLabel = 'Last 30
             <p className="moises-admin-pane__sub">{periodLabel}</p>
           </div>
         </div>
-        <LoadingSkeleton variant="panel" />
+        <LoadingSkeleton count={4} height="34px" />
       </div>
     );
   }
@@ -373,7 +395,9 @@ export function OrdersChart({ data = [], loading = false, periodLabel = 'Last 30
         </div>
         <div className="moises-admin-pane__metric tabular-nums">
           <span>Total orders</span>
-          <strong>{totalOrders}</strong>
+          <strong>
+            <CountUpNumber value={totalOrders} />
+          </strong>
         </div>
       </div>
 
@@ -446,7 +470,8 @@ export function OrdersChart({ data = [], loading = false, periodLabel = 'Last 30
                       onMouseLeave={() => setHoverIdx(null)}
                       onFocus={() => setHoverIdx(idx)}
                       onBlur={() => setHoverIdx(null)}
-                      className="moises-admin-chart-hit"
+                      className="moises-admin-chart-hit moises-admin-chart-bar"
+                      style={{ '--bar-delay': `${Math.min(400, idx * 30)}ms` }}
                     />
                     {showLabel && (
                       <text
@@ -543,7 +568,8 @@ export function CategoryShareChart({ categories = [] }) {
               transform="rotate(-90 75 75)"
               onMouseEnter={() => setHoverIdx(idx)}
               onMouseLeave={() => setHoverIdx(null)}
-              className="moises-admin-chart-hit"
+              className="moises-admin-chart-hit moises-admin-donut-segment"
+              style={{ '--seg-delay': `${idx * 75}ms` }}
             />
           ))}
         </svg>
@@ -552,9 +578,11 @@ export function CategoryShareChart({ categories = [] }) {
             {useRevenue ? 'Revenue' : 'Catalog'}
           </span>
           <strong className="moises-admin-donut-center__val tabular-nums">
-            {useRevenue
-              ? formatCurrency(totalRevenue)
-              : `${totalUnits} SKUs`}
+            {useRevenue ? (
+              <CountUpNumber value={totalRevenue} formatter={formatCurrency} />
+            ) : (
+              <CountUpNumber value={totalUnits} suffix=" SKUs" />
+            )}
           </strong>
         </div>
       </div>
