@@ -31,7 +31,7 @@ const PORT = Number(process.env.PORT) || 3000;
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
 
-// Connect to MongoDB (fail fast if offline, fall back to in-memory store, and await readiness on cold starts)
+// Connect to MongoDB
 mongoose.set('bufferCommands', false);
 let dbConnectPromise = null;
 
@@ -89,7 +89,7 @@ app.get('/seed', protect, admin, async (_req, res) => {
   }
 });
 
-// --- API ROUTES ---
+// API ROUTES
 app.use('/api/auth', authRoutes);
 app.use('/api/products', productRoutes);
 app.use('/api/orders', orderRoutes);
@@ -116,20 +116,11 @@ app.use((err, req, res, next) => {
   return next(err);
 });
 
-// Serve uploaded/attached public assets & built frontend static files
+// Serve uploaded/attached public assets
 const rootPublicAssetsPath = path.resolve(__dirname, '../public/assets');
 app.use('/assets', express.static(rootPublicAssetsPath));
 
-const frontendDistPath = path.resolve(__dirname, '../frontend/dist');
-app.use(express.static(frontendDistPath));
-
-app.use((req, res, next) => {
-  if (req.method === 'GET' && !req.path.startsWith('/api')) {
-    return res.sendFile(path.join(frontendDistPath, 'index.html'));
-  }
-  return next();
-});
-
+// Start backend server
 if (!process.env.VERCEL) {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server is running on http://0.0.0.0:${PORT}`);
