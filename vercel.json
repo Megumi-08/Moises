@@ -6,7 +6,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://moises-backend-1p7d.onrender.com/api/:path*"
+      "destination": "https://moises-backend-v2.onrender.com/api/:path*"
     },
     {
       "source": "/(.*)",
