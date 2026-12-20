@@ -153,13 +153,10 @@ export const registerUser = async (req, res) => {
       return res.status(400).json({ message: 'User already exists' });
     }
 
-    const salt = await bcrypt.genSalt(10);
-    const hashedPassword = await bcrypt.hash(password, salt);
-
     const user = await User.create({
       name,
       email,
-      password: hashedPassword,
+      password,
     });
 
     if (user) {
@@ -284,8 +281,7 @@ export const updateUserProfile = async (req, res) => {
       user.name = nextName || user.name;
       user.email = nextEmail || user.email;
       if (req.body.password) {
-        const salt = await bcrypt.genSalt(10);
-        user.password = await bcrypt.hash(req.body.password, salt);
+        user.password = String(req.body.password);
       }
       persistMockStore();
       return res.json({
@@ -310,8 +306,7 @@ export const updateUserProfile = async (req, res) => {
       user.email = nextEmail || user.email;
 
       if (req.body.password) {
-        const salt = await bcrypt.genSalt(10);
-        user.password = await bcrypt.hash(req.body.password, salt);
+        user.password = String(req.body.password);
       }
 
       const updatedUser = await user.save();
