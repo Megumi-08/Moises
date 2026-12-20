@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import { LoadingSkeleton, EmptyState } from '../components/ui';
 import { RevenueChart, OrdersChart, CategoryShareChart } from './AdminCharts';
+import { CountUpNumber, RevealHeadline } from './AdminMotion';
+import AdminErrorBanner from './AdminErrorBanner';
 
 /* =========================================
    ORDERS MANAGEMENT PAGE
@@ -22,6 +24,10 @@ import { RevenueChart, OrdersChart, CategoryShareChart } from './AdminCharts';
 export function AdminOrdersView({
   orders = [],
   loading,
+  error,
+  isAuthError,
+  onRetry,
+  onReauth,
   pages,
   currentPage,
   onPageChange,
@@ -69,6 +75,13 @@ export function AdminOrdersView({
         </button>
       </div>
 
+      <AdminErrorBanner
+        error={error}
+        isAuthError={isAuthError}
+        onRetry={onRetry}
+        onReauth={onReauth}
+      />
+
       <div className="moises-admin-toolbar">
         <div className="moises-admin-toolbar__search">
           <Search size={15} aria-hidden="true" />
@@ -99,7 +112,15 @@ export function AdminOrdersView({
 
       <section className="moises-admin-pane">
         {loading ? (
-          <LoadingSkeleton variant="table" lines={6} />
+          <LoadingSkeleton count={6} height="34px" />
+        ) : error && orders.length === 0 ? (
+          <EmptyState
+            icon={ShoppingBag}
+            title="Unable to load orders"
+            description={error}
+            actionLabel={onRetry ? 'Retry' : undefined}
+            onAction={onRetry}
+          />
         ) : filtered.length === 0 ? (
           <EmptyState
             icon={ShoppingBag}
@@ -255,7 +276,15 @@ export function AdminOrdersView({
 /* =========================================
    CUSTOMERS DIRECTORY PAGE
    ========================================= */
-export function AdminCustomersView({ customers = [], loading, searchQuery }) {
+export function AdminCustomersView({
+  customers = [],
+  loading,
+  error,
+  isAuthError,
+  onRetry,
+  onReauth,
+  searchQuery,
+}) {
   const [segment, setSegment] = useState('all');
   const [localSearch, setLocalSearch] = useState('');
 
@@ -287,6 +316,13 @@ export function AdminCustomersView({ customers = [], loading, searchQuery }) {
           </p>
         </div>
       </div>
+
+      <AdminErrorBanner
+        error={error}
+        isAuthError={isAuthError}
+        onRetry={onRetry}
+        onReauth={onReauth}
+      />
 
       <div className="moises-admin-toolbar">
         <div className="moises-admin-toolbar__search">
@@ -320,7 +356,15 @@ export function AdminCustomersView({ customers = [], loading, searchQuery }) {
 
       <section className="moises-admin-pane">
         {loading ? (
-          <LoadingSkeleton variant="table" lines={6} />
+          <LoadingSkeleton count={6} height="34px" />
+        ) : error && customers.length === 0 ? (
+          <EmptyState
+            icon={UserCheck}
+            title="Unable to load customers"
+            description={error}
+            actionLabel={onRetry ? 'Retry' : undefined}
+            onAction={onRetry}
+          />
         ) : filtered.length === 0 ? (
           <EmptyState
             icon={UserCheck}
@@ -401,6 +445,10 @@ export function AdminCustomersView({ customers = [], loading, searchQuery }) {
 export function AdminUsersView({
   users = [],
   loading,
+  error,
+  isAuthError,
+  onRetry,
+  onReauth,
   pages,
   currentPage,
   onPageChange,
@@ -433,6 +481,13 @@ export function AdminUsersView({
         </div>
       </div>
 
+      <AdminErrorBanner
+        error={error}
+        isAuthError={isAuthError}
+        onRetry={onRetry}
+        onReauth={onReauth}
+      />
+
       <div className="moises-admin-toolbar">
         <div className="moises-admin-toolbar__search">
           <Search size={15} aria-hidden="true" />
@@ -448,7 +503,15 @@ export function AdminUsersView({
 
       <section className="moises-admin-pane">
         {loading ? (
-          <LoadingSkeleton variant="table" lines={6} />
+          <LoadingSkeleton count={6} height="34px" />
+        ) : error && users.length === 0 ? (
+          <EmptyState
+            icon={Users}
+            title="Unable to load user accounts"
+            description={error}
+            actionLabel={onRetry ? 'Retry' : undefined}
+            onAction={onRetry}
+          />
         ) : filtered.length === 0 ? (
           <EmptyState
             icon={Users}
@@ -587,6 +650,10 @@ export function AdminReviewsView({
   reviews = [],
   averageRating = 0,
   loading,
+  error,
+  isAuthError,
+  onRetry,
+  onReauth,
   searchQuery,
   onDeleteReview,
 }) {
@@ -622,6 +689,13 @@ export function AdminReviewsView({
         </div>
       </div>
 
+      <AdminErrorBanner
+        error={error}
+        isAuthError={isAuthError}
+        onRetry={onRetry}
+        onReauth={onReauth}
+      />
+
       <div className="moises-admin-toolbar">
         <div className="moises-admin-toolbar__search">
           <Search size={15} aria-hidden="true" />
@@ -655,7 +729,15 @@ export function AdminReviewsView({
 
       <section className="moises-admin-pane">
         {loading ? (
-          <LoadingSkeleton variant="table" lines={5} />
+          <LoadingSkeleton count={5} height="34px" />
+        ) : error && reviews.length === 0 ? (
+          <EmptyState
+            icon={MessageSquare}
+            title="Unable to load reviews"
+            description={error}
+            actionLabel={onRetry ? 'Retry' : undefined}
+            onAction={onRetry}
+          />
         ) : filtered.length === 0 ? (
           <EmptyState
             icon={MessageSquare}
@@ -722,6 +804,10 @@ export function AdminReviewsView({
 export function AdminAnalyticsView({
   overview,
   loading,
+  error,
+  isAuthError,
+  onRetry,
+  onReauth,
   period,
   onPeriodChange,
   onExportCsv,
@@ -746,7 +832,7 @@ export function AdminAnalyticsView({
     <div className="moises-admin-stack">
       <div className="moises-admin-page-head">
         <div>
-          <h1 className="moises-admin-page-head__title">Analytics</h1>
+          <RevealHeadline text="Analytics" as="h1" className="moises-admin-page-head__title" />
           <p className="moises-admin-page-head__sub">
             Revenue velocity, order status distribution, and category share
           </p>
@@ -784,30 +870,37 @@ export function AdminAnalyticsView({
         </div>
       </div>
 
+      <AdminErrorBanner
+        error={error}
+        isAuthError={isAuthError}
+        onRetry={onRetry}
+        onReauth={onReauth}
+      />
+
       {/* Summary Ratios */}
       <div className="moises-admin-analytics-strip">
-        <div className="moises-admin-pane">
+        <div className="moises-admin-pane moises-admin-kpi-card">
           <span className="moises-admin-kpi-card__label">Average Order Value</span>
           <strong className="moises-admin-kpi-card__value tabular-nums">
-            ₹{Math.round(metrics.averageOrderValue || 0).toLocaleString()}
+            <CountUpNumber value={Math.round(metrics.averageOrderValue || 0)} prefix="₹" />
           </strong>
         </div>
-        <div className="moises-admin-pane">
+        <div className="moises-admin-pane moises-admin-kpi-card">
           <span className="moises-admin-kpi-card__label">Paid Orders</span>
           <strong className="moises-admin-kpi-card__value tabular-nums">
-            {metrics.paidOrdersCount || 0} / {metrics.totalOrders || 0}
+            <CountUpNumber value={metrics.paidOrdersCount || 0} /> / {metrics.totalOrders || 0}
           </strong>
         </div>
-        <div className="moises-admin-pane">
+        <div className="moises-admin-pane moises-admin-kpi-card">
           <span className="moises-admin-kpi-card__label">Fulfillment Rate</span>
           <strong className="moises-admin-kpi-card__value tabular-nums">
-            {metrics.fulfillmentRate || 0}%
+            <CountUpNumber value={metrics.fulfillmentRate || 0} suffix="%" />
           </strong>
         </div>
-        <div className="moises-admin-pane">
+        <div className="moises-admin-pane moises-admin-kpi-card">
           <span className="moises-admin-kpi-card__label">Catalog Rating</span>
           <strong className="moises-admin-kpi-card__value tabular-nums">
-            {metrics.averageRating || 0} ★ ({metrics.totalReviews || 0})
+            {metrics.averageRating || 0} ★ (<CountUpNumber value={metrics.totalReviews || 0} />)
           </strong>
         </div>
       </div>
@@ -1098,6 +1191,377 @@ export function AdminSettingsView({
           </div>
         </form>
       </div>
+    </div>
+  );
+}
+
+/* =========================================
+   FEED CUSTOMIZE PAGE (FEATURED CAMPAIGN + FEATURED PIECE)
+   ========================================= */
+const EMPTY_CAMPAIGN_SLOTS = [
+  { slot: 1, chapterLabel: 'Midnight Tailoring', sourceProductId: '', name: '', description: '', imageUrl: '' },
+  { slot: 2, chapterLabel: 'Golden Hour Knitwear', sourceProductId: '', name: '', description: '', imageUrl: '' },
+  { slot: 3, chapterLabel: 'Sensory Rituals', sourceProductId: '', name: '', description: '', imageUrl: '' },
+];
+
+const EMPTY_PIECE_SLOTS = Array.from({ length: 6 }, (_, idx) => ({
+  slot: idx + 1,
+  sourceProductId: '',
+  name: '',
+  description: '',
+  imageUrl: '',
+}));
+
+function buildFormSlots(feedConfig) {
+  const campaign = EMPTY_CAMPAIGN_SLOTS.map((fallback, idx) => {
+    const incoming = feedConfig?.featuredCampaign?.[idx];
+    return incoming
+      ? {
+          slot: idx + 1,
+          chapterLabel: incoming.chapterLabel || fallback.chapterLabel,
+          sourceProductId: incoming.sourceProductId || '',
+          name: incoming.name || '',
+          description: incoming.description || '',
+          imageUrl: incoming.imageUrl || incoming.product?.images?.[0] || '',
+          category: incoming.category || incoming.product?.category || 'fashion',
+          price: incoming.price || incoming.product?.price || 2499,
+          stock: incoming.stock ?? incoming.product?.stock ?? 12,
+        }
+      : { ...fallback };
+  });
+
+  const pieces = EMPTY_PIECE_SLOTS.map((fallback, idx) => {
+    const incoming = feedConfig?.featuredPieces?.[idx];
+    return incoming
+      ? {
+          slot: idx + 1,
+          sourceProductId: incoming.sourceProductId || '',
+          name: incoming.name || '',
+          description: incoming.description || '',
+          imageUrl: incoming.imageUrl || incoming.product?.images?.[0] || '',
+          category: incoming.category || incoming.product?.category || 'fashion',
+          price: incoming.price || incoming.product?.price || 2499,
+          stock: incoming.stock ?? incoming.product?.stock ?? 12,
+        }
+      : { ...fallback };
+  });
+
+  return { featuredCampaign: campaign, featuredPieces: pieces };
+}
+
+export function AdminFeedCustomizeView({
+  feedConfig,
+  catalogProducts = [],
+  loading,
+  error,
+  isAuthError,
+  onRetry,
+  onReauth,
+  onSaveFeed,
+  onResetFeed,
+}) {
+  const [draft, setDraft] = useState(() => buildFormSlots(feedConfig));
+  const [prevUpdatedKey, setPrevUpdatedKey] = useState(() =>
+    JSON.stringify(feedConfig?.featuredCampaign || []) +
+    JSON.stringify(feedConfig?.featuredPieces || [])
+  );
+  const [saving, setSaving] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [brokenPreviews, setBrokenPreviews] = useState({});
+
+  const currentFeedKey =
+    JSON.stringify(feedConfig?.featuredCampaign || []) +
+    JSON.stringify(feedConfig?.featuredPieces || []);
+
+  if (prevUpdatedKey !== currentFeedKey) {
+    setPrevUpdatedKey(currentFeedKey);
+    setDraft(buildFormSlots(feedConfig));
+    setBrokenPreviews({});
+  }
+
+  const updateSlotField = (groupKey, index, field, value) => {
+    setFormError('');
+    setDraft((prev) => {
+      const nextGroup = prev[groupKey].map((slotItem, i) =>
+        i === index ? { ...slotItem, [field]: value } : slotItem
+      );
+      return { ...prev, [groupKey]: nextGroup };
+    });
+    if (field === 'imageUrl') {
+      setBrokenPreviews((prev) => ({ ...prev, [`${groupKey}-${index}`]: false }));
+    }
+  };
+
+  const handleCatalogQuickFill = (groupKey, index, selectedId) => {
+    const picked = catalogProducts.find((p) => String(p._id) === String(selectedId));
+    if (!picked) return;
+    setFormError('');
+    setDraft((prev) => {
+      const nextGroup = prev[groupKey].map((slotItem, i) =>
+        i === index
+          ? {
+              ...slotItem,
+              sourceProductId: String(picked._id),
+              name: picked.name || '',
+              description: picked.description || '',
+              imageUrl: (Array.isArray(picked.images) && picked.images[0]) || '',
+              category: picked.category || 'fashion',
+              price: Number(picked.price || 2499),
+              stock: Number(picked.stock ?? 12),
+            }
+          : slotItem
+      );
+      return { ...prev, [groupKey]: nextGroup };
+    });
+    setBrokenPreviews((prev) => ({ ...prev, [`${groupKey}-${index}`]: false }));
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setFormError('');
+
+    const validateList = (list, label) => {
+      for (let i = 0; i < list.length; i += 1) {
+        const s = list[i];
+        if (!String(s.name || '').trim()) {
+          return `${label} Product ${i + 1}: Please enter a product name.`;
+        }
+        if (!String(s.description || '').trim()) {
+          return `${label} Product ${i + 1}: Please enter a description.`;
+        }
+        const cleanUrl = String(s.imageUrl || '').trim();
+        if (!cleanUrl || (!cleanUrl.startsWith('http://') && !cleanUrl.startsWith('https://') && !cleanUrl.startsWith('/assets/'))) {
+          return `${label} Product ${i + 1}: Please enter a valid Cloudinary image URL (https://...).`;
+        }
+      }
+      return '';
+    };
+
+    const campaignErr = validateList(draft.featuredCampaign, 'Featured Campaign');
+    if (campaignErr) {
+      setFormError(campaignErr);
+      return;
+    }
+    const piecesErr = validateList(draft.featuredPieces, 'Featured Piece');
+    if (piecesErr) {
+      setFormError(piecesErr);
+      return;
+    }
+
+    setSaving(true);
+    const result = await onSaveFeed(draft);
+    setSaving(false);
+    if (!result?.ok && result?.message) {
+      setFormError(result.message);
+    }
+  };
+
+  const handleReset = async () => {
+    setFormError('');
+    setResetting(true);
+    await onResetFeed();
+    setResetting(false);
+  };
+
+  const renderSlotCard = (groupKey, item, idx, headingText) => {
+    const previewKey = `${groupKey}-${idx}`;
+    const isBroken = Boolean(brokenPreviews[previewKey]);
+
+    return (
+      <article key={previewKey} className="moises-admin-feed-card">
+        <div className="moises-admin-feed-card__head">
+          <div className="moises-admin-feed-card__thumb">
+            {item.imageUrl && !isBroken ? (
+              <img
+                src={item.imageUrl}
+                alt={item.name || headingText}
+                referrerPolicy="no-referrer"
+                onError={() =>
+                  setBrokenPreviews((prev) => ({ ...prev, [previewKey]: true }))
+                }
+              />
+            ) : (
+              <span>No img</span>
+            )}
+          </div>
+
+          <div className="moises-admin-feed-card__meta">
+            <span className="moises-admin-feed-card__slot">{headingText}</span>
+            <select
+              aria-label={`Quick pick catalog product for ${headingText}`}
+              value={
+                catalogProducts.some((p) => String(p._id) === String(item.sourceProductId))
+                  ? String(item.sourceProductId)
+                  : ''
+              }
+              onChange={(e) => handleCatalogQuickFill(groupKey, idx, e.target.value)}
+              className="moises-admin-select moises-admin-select--full"
+            >
+              <option value="">Quick-fill from catalog...</option>
+              {catalogProducts.map((p) => (
+                <option key={p._id} value={String(p._id)}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="moises-admin-field">
+          <label htmlFor={`${groupKey}-name-${idx}`}>
+            Product {idx + 1} Name
+          </label>
+          <input
+            id={`${groupKey}-name-${idx}`}
+            type="text"
+            value={item.name}
+            onChange={(e) => updateSlotField(groupKey, idx, 'name', e.target.value)}
+            placeholder={`Enter product ${idx + 1} name`}
+            required
+          />
+        </div>
+
+        <div className="moises-admin-field">
+          <label htmlFor={`${groupKey}-desc-${idx}`}>
+            Description
+          </label>
+          <textarea
+            id={`${groupKey}-desc-${idx}`}
+            rows={2}
+            value={item.description}
+            onChange={(e) => updateSlotField(groupKey, idx, 'description', e.target.value)}
+            placeholder="Describe silhouette, material, or skincare finish..."
+            required
+          />
+        </div>
+
+        <div className="moises-admin-field">
+          <label htmlFor={`${groupKey}-img-${idx}`}>
+            Cloudinary Image URL
+          </label>
+          <input
+            id={`${groupKey}-img-${idx}`}
+            type="text"
+            value={item.imageUrl}
+            onChange={(e) => updateSlotField(groupKey, idx, 'imageUrl', e.target.value)}
+            placeholder="https://res.cloudinary.com/..."
+            required
+          />
+        </div>
+      </article>
+    );
+  };
+
+  return (
+    <div className="moises-admin-stack">
+      <div className="moises-admin-page-head">
+        <div>
+          <RevealHeadline text="Feed Customize" as="h1" className="moises-admin-page-head__title" />
+          <p className="moises-admin-page-head__sub">
+            Curate the 3 Featured Campaign looks and 6 Spotlight Featured Pieces synced live to Home and Shop
+          </p>
+        </div>
+
+        <div className="moises-admin-welcome__actions">
+          <button
+            type="button"
+            disabled={saving || resetting || loading}
+            onClick={handleReset}
+            className="moises-admin-btn moises-admin-btn--ghost"
+          >
+            <span>{resetting ? 'Restoring...' : 'Restore Defaults'}</span>
+          </button>
+          <button
+            type="submit"
+            form="moises-admin-feed-form"
+            disabled={saving || resetting || loading}
+            className="moises-admin-btn moises-admin-btn--primary"
+          >
+            <Check size={15} aria-hidden="true" />
+            <span>{saving ? 'Publishing...' : 'Publish to Home & Shop'}</span>
+          </button>
+        </div>
+      </div>
+
+      <AdminErrorBanner
+        error={error}
+        isAuthError={isAuthError}
+        onRetry={onRetry}
+        onReauth={onReauth}
+      />
+
+      {formError && (
+        <div className="moises-admin-error-banner" role="alert">
+          <span>{formError}</span>
+        </div>
+      )}
+
+      {loading ? (
+        <LoadingSkeleton count={6} height="90px" />
+      ) : (
+        <form
+          id="moises-admin-feed-form"
+          onSubmit={handleSubmit}
+          className="moises-admin-stack"
+        >
+          {/* Featured Campaign: 3 Products */}
+          <section className="moises-admin-pane">
+            <div className="moises-admin-pane__head">
+              <div>
+                <h2 className="moises-admin-pane__title">Featured Campaign (3 Products)</h2>
+                <p className="moises-admin-pane__sub">
+                  Controls Midnight Tailoring, Golden Hour Knitwear, and Sensory Rituals on Home and Shop
+                </p>
+              </div>
+              <Link to="/" className="moises-admin-mini-btn">
+                <span>Preview Home</span>
+                <ExternalLink size={12} aria-hidden="true" />
+              </Link>
+            </div>
+
+            <div className="moises-admin-feed-grid moises-admin-feed-grid--campaign">
+              {draft.featuredCampaign.map((item, idx) =>
+                renderSlotCard(
+                  'featuredCampaign',
+                  item,
+                  idx,
+                  `Product ${idx + 1} · ${item.chapterLabel || `Chapter 0${idx + 1}`}`
+                )
+              )}
+            </div>
+          </section>
+
+          {/* Spotlight Featured Piece: 6 Products */}
+          <section className="moises-admin-pane">
+            <div className="moises-admin-pane__head">
+              <div>
+                <h2 className="moises-admin-pane__title">
+                  Spotlight — Featured Piece (6 Products)
+                </h2>
+                <p className="moises-admin-pane__sub">
+                  Controls the 6 spotlight pieces showcased on Home and synced into Shop
+                </p>
+              </div>
+              <Link to="/shop" className="moises-admin-mini-btn">
+                <span>Preview Shop</span>
+                <ExternalLink size={12} aria-hidden="true" />
+              </Link>
+            </div>
+
+            <div className="moises-admin-feed-grid moises-admin-feed-grid--spotlight">
+              {draft.featuredPieces.map((item, idx) =>
+                renderSlotCard(
+                  'featuredPieces',
+                  item,
+                  idx,
+                  `Featured Piece 0${idx + 1}`
+                )
+              )}
+            </div>
+          </section>
+        </form>
+      )}
     </div>
   );
 }

@@ -11,10 +11,11 @@ import {
   ChevronRight,
   AlertCircle,
 } from 'lucide-react';
-import gsap from 'gsap';
+import { gsap, initAnimationEngine, isReducedMotionPreferred } from '../lib/animationEngine';
+import { buildPageSequence, computePaginationTrackScrollLeft } from '../lib/pagination';
+import { getCatalogViewportConfig, computeSmartGridPlacement } from '../lib/catalogLayout';
 import ProductCard from './ProductCard';
 import SplitText from './reactbits/SplitText';
-import VantaBackground from './VantaBackground';
 import { getLenisInstance } from '../hooks/useLenisScroll';
 import {
   LoadingSkeleton,
@@ -23,6 +24,8 @@ import {
   SearchBar,
   Drawer,
 } from './ui';
+
+initAnimationEngine();
 
 function ProductList({ category }) {
   const [allProducts, setAllProducts] = useState([]);
@@ -50,10 +53,46 @@ function ProductList({ category }) {
   const [minRating, setMinRating] = useState(0);
   const [inStockOnly, setInStockOnly] = useState(false);
   const [sortBy, setSortBy] = useState('featured');
-  const [viewDensity, setViewDensity] = useState('3col'); // '3col' | '4col' | 'list'
+  const [viewDensity, setViewDensity] = useState('4col'); // '3col' | '4col' | 'list'
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [viewportWidth, setViewportWidth] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1440
+  );
 
   const gridRef = useRef(null);
+  const paginationTrackRef = useRef(null);
+  const activePageBtnRef = useRef(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const handleResize = () => setViewportWidth(window.innerWidth || 1440);
+    window.addEventListener('resize', handleResize, { passive: true });
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  useEffect(() => {
+    const trimmedDraft = searchDraft.trim();
+    const trimmedActive = searchKeyword.trim();
+    if (trimmedDraft === trimmedActive) return undefined;
+
+    const timerId = window.setTimeout(() => {
+      const nextParams = new URLSearchParams(searchParams);
+      if (trimmedDraft) {
+        nextParams.set('search', trimmedDraft);
+      } else {
+        nextParams.delete('search');
+      }
+      nextParams.set('page', '1');
+      setSearchParams(nextParams, { replace: true });
+    }, 260);
+
+    return () => window.clearTimeout(timerId);
+  }, [searchDraft, searchKeyword, searchParams, setSearchParams]);
+
+  const viewportConfig = useMemo(
+    () => getCatalogViewportConfig({ width: viewportWidth, viewDensity }),
+    [viewportWidth, viewDensity]
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -65,7 +104,7 @@ function ProductList({ category }) {
       setFetchError('');
 
       try {
-        let apiUrl = `/api/products?pageNumber=${page}`;
+        let apiUrl = `/api/products?pageNumber=${page}&pageSize=${viewportConfig.pageSize}`;
         if (activeCategory !== 'all') {
           apiUrl += `&category=${activeCategory}`;
         }
@@ -99,7 +138,7 @@ function ProductList({ category }) {
     return () => {
       cancelled = true;
     };
-  }, [page, activeCategory, searchKeyword, reloadTick]);
+  }, [page, activeCategory, searchKeyword, reloadTick, viewportConfig.pageSize]);
 
   const handleRetryFetch = useCallback(() => {
     setReloadTick((n) => n + 1);
@@ -126,10 +165,33 @@ function ProductList({ category }) {
     return filtered;
   }, [allProducts, minPrice, maxPrice, minRating, inStockOnly, sortBy]);
 
+  const smartPlacements = useMemo(() => {
+    if (!viewportConfig.isLargerScreen) return null;
+    return computeSmartGridPlacement(displayedProducts.length, viewportConfig.columns);
+  }, [viewportConfig.isLargerScreen, viewportConfig.columns, displayedProducts.length]);
+
   useEffect(() => {
-    if (loading || !gridRef.current) return undefined;
-    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReducedMotion) return undefined;
+    const track = paginationTrackRef.current;
+    const activeBtn = activePageBtnRef.current;
+    if (!track || !activeBtn) return;
+
+    const targetLeft = computePaginationTrackScrollLeft({
+      itemLeft: activeBtn.offsetLeft,
+      itemWidth: activeBtn.offsetWidth,
+      trackScrollLeft: track.scrollLeft,
+      trackClientWidth: track.clientWidth,
+    });
+
+    if (Math.abs(targetLeft - track.scrollLeft) > 1) {
+      track.scrollTo({
+        left: targetLeft,
+        behavior: isReducedMotionPreferred() ? 'auto' : 'smooth',
+      });
+    }
+  }, [page, totalPages, viewportWidth]);
+
+  useEffect(() => {
+    if (loading || !gridRef.current || isReducedMotionPreferred()) return undefined;
 
     const ctx = gsap.context(() => {
       const cards = gridRef.current.querySelectorAll('.moises-product-card');
@@ -206,7 +268,7 @@ function ProductList({ category }) {
   };
 
   let pageTitle = 'Shop All';
-  let eyebrowText = 'Full Atelier Catalog';
+  let eyebrowText = 'Full Catalog';
   if (searchKeyword) {
     pageTitle = `Results for "${searchKeyword}"`;
     eyebrowText = 'Catalog Search';
@@ -352,7 +414,7 @@ function ProductList({ category }) {
     <div className="moises-catalog">
       {/* EDITORIAL CATALOG HEADER */}
       <header className="moises-catalog__banner">
-        <VantaBackground preset="hero" style={{ opacity: 0.55 }} />
+        <div className="vanta-bg-layer is-static-fallback" aria-hidden="true" />
         <div className="moises-catalog__banner-inner">
           <p className="moises-section__eyebrow">{eyebrowText}</p>
           <SplitText
@@ -559,13 +621,23 @@ function ProductList({ category }) {
                       : 'is-3col'
                 }`}
               >
-                {displayedProducts.map((product) => (
-                  <ProductCard
-                    key={product._id}
-                    product={product}
-                    layout={viewDensity === 'list' ? 'list' : 'grid'}
-                  />
-                ))}
+                {displayedProducts.map((product, idx) => {
+                  const placement = smartPlacements ? smartPlacements[idx] : null;
+                  const useListLayout =
+                    viewDensity === 'list' || Boolean(placement?.isWideRow);
+                  const rowCols = placement
+                    ? Math.max(1, Math.round(60 / placement.colSpan))
+                    : undefined;
+                  return (
+                    <ProductCard
+                      key={product._id}
+                      product={product}
+                      layout={useListLayout ? 'list' : 'grid'}
+                      className={placement?.isWideRow ? 'moises-product-card--smart-row' : ''}
+                      style={rowCols ? { '--smart-row-cols': rowCols } : undefined}
+                    />
+                  );
+                })}
               </div>
             )}
 
@@ -581,20 +653,25 @@ function ProductList({ category }) {
                   <ChevronLeft size={16} />
                 </button>
 
-                {[...Array(totalPages).keys()].map((x) => {
-                  const pageNum = x + 1;
-                  return (
+                <div
+                  ref={paginationTrackRef}
+                  className="moises-pagination__track"
+                  role="group"
+                  aria-label="Page numbers"
+                >
+                  {buildPageSequence(totalPages).map((item) => (
                     <button
-                      key={pageNum}
+                      key={item.key}
+                      ref={page === item.page ? activePageBtnRef : null}
                       type="button"
-                      onClick={() => handlePageChange(pageNum)}
-                      aria-current={page === pageNum ? 'page' : undefined}
-                      className={`moises-pagination__btn ${page === pageNum ? 'is-active' : ''}`}
+                      onClick={() => handlePageChange(item.page)}
+                      aria-current={page === item.page ? 'page' : undefined}
+                      className={`moises-pagination__btn ${page === item.page ? 'is-active' : ''}`}
                     >
-                      {pageNum}
+                      {item.page}
                     </button>
-                  );
-                })}
+                  ))}
+                </div>
 
                 <button
                   type="button"

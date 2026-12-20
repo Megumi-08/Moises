@@ -41,7 +41,7 @@ function OrderSuccessPage() {
             {order.isPaid ? 'Payment Confirmed & Order Received' : 'Order Confirmed'}
           </h1>
           <p className="moises-order-confirm__subtitle">
-            Thank you for shopping with Moises. Your order is now being prepared at our atelier.
+            Thank you for shopping with Moises. Your order is now being prepared for dispatch.
           </p>
 
           <div className="moises-order-confirm__meta">

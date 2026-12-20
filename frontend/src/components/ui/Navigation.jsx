@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { NavLink } from 'react-router-dom';
-import { Menu, X, ArrowUpRight } from 'lucide-react';
+import { Menu, X } from 'lucide-react';
 import IconButton from './IconButton';
-import Drawer from './Drawer';
+
+const PANEL_EXIT_MS = 220;
 
 function Navigation({
   brand,
@@ -17,10 +18,14 @@ function Navigation({
   mobileTopSlot = null,
   mobileQuickLinksSlot = null,
   mobileFooterSlot = null,
+  mobileExtraLinks = [],
   className = '',
 }) {
   const [scrolled, setScrolled] = useState(false);
+  const [menuMounted, setMenuMounted] = useState(mobileOpen);
+  const [menuPhase, setMenuPhase] = useState(mobileOpen ? 'open' : 'closed');
   const progressBarRef = useRef(null);
+  const menuTitleId = useId();
 
   useEffect(() => {
     let rafId = null;
@@ -53,9 +58,50 @@ function Navigation({
     };
   }, []);
 
+  useEffect(() => {
+    let rafId = null;
+    let timerId = null;
+
+    if (mobileOpen) {
+      rafId = window.requestAnimationFrame(() => {
+        setMenuMounted(true);
+        window.requestAnimationFrame(() => setMenuPhase('open'));
+      });
+    } else if (menuMounted) {
+      rafId = window.requestAnimationFrame(() => setMenuPhase('closing'));
+      timerId = window.setTimeout(() => {
+        setMenuMounted(false);
+        setMenuPhase('closed');
+      }, PANEL_EXIT_MS);
+    }
+
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, [mobileOpen, menuMounted]);
+
+  useEffect(() => {
+    if (!mobileOpen) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && onCloseMobile) {
+        onCloseMobile();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [mobileOpen, onCloseMobile]);
+
   const getLinkClass = ({ isActive }) => `ds-nav__link ${isActive ? 'is-active' : ''}`;
   const getMobileLinkClass = ({ isActive }) =>
-    `ds-mobile-nav__link ${isActive ? 'is-active' : ''}`;
+    `bread-crumb-toggle-mobile-viewport__link ${isActive ? 'is-active' : ''}`;
 
   const headerClasses = [
     'ds-nav',
@@ -88,11 +134,15 @@ function Navigation({
                   size="md"
                   aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
                   aria-expanded={mobileOpen}
-                  aria-controls="moises-mobile-drawer"
+                  aria-controls="bread-crumb-toggle-mobile-viewport"
                   onClick={onToggleMobile}
-                  className="ds-nav__mobile-toggle"
+                  className={`ds-nav__mobile-toggle bread-crumb-toggle-mobile-viewport__trigger ${
+                    mobileOpen ? 'is-open' : ''
+                  }`}
                 >
-                  {mobileOpen ? <X size={18} strokeWidth={1.75} /> : <Menu size={18} strokeWidth={1.75} />}
+                  <span className="bread-crumb-toggle-mobile-viewport__trigger-icon" aria-hidden="true">
+                    {mobileOpen ? <X size={18} strokeWidth={1.85} /> : <Menu size={18} strokeWidth={1.85} />}
+                  </span>
                 </IconButton>
               )}
             </div>
@@ -108,33 +158,89 @@ function Navigation({
         )}
       </header>
 
-      {onCloseMobile && (
-        <Drawer
-          isOpen={mobileOpen}
-          onClose={onCloseMobile}
-          title="Menu"
-          side="right"
-          footer={mobileFooterSlot}
+      {onCloseMobile && menuMounted && (
+        <div
+          id="bread-crumb-toggle-mobile-viewport"
+          data-lenis-prevent="true"
+          className={`bread-crumb-toggle-mobile-viewport is-${menuPhase}`}
+          role="presentation"
+          onClick={onCloseMobile}
         >
-          <div id="moises-mobile-drawer">
-            {mobileTopSlot}
-            <nav className="ds-mobile-nav" aria-label="Mobile navigation">
-              {links.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.end}
-                  onClick={onCloseMobile}
-                  className={getMobileLinkClass}
-                >
-                  <span>{item.label}</span>
-                  <ArrowUpRight size={16} strokeWidth={1.6} aria-hidden="true" className="ds-mobile-nav__arrow" />
-                </NavLink>
-              ))}
-            </nav>
-            {mobileQuickLinksSlot}
-          </div>
-        </Drawer>
+          <div className="bread-crumb-toggle-mobile-viewport__backdrop" aria-hidden="true" />
+
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={menuTitleId}
+            className="bread-crumb-toggle-mobile-viewport__panel"
+            data-lenis-prevent="true"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bread-crumb-toggle-mobile-viewport__header">
+              <div className="bread-crumb-toggle-mobile-viewport__brand">
+                <span className="bread-crumb-toggle-mobile-viewport__logo" aria-hidden="true">
+                  <img
+                    src="/assets/images/Moises_Logo_on_a_Glossy_Halftone_Background_781176ec.png"
+                    alt=""
+                    className="bread-crumb-toggle-mobile-viewport__logo-img"
+                  />
+                </span>
+                <span id={menuTitleId} className="bread-crumb-toggle-mobile-viewport__brand-name">
+                  Moises
+                </span>
+              </div>
+
+              <button
+                type="button"
+                aria-label="Close mobile menu"
+                onClick={onCloseMobile}
+                className="bread-crumb-toggle-mobile-viewport__close"
+              >
+                <X size={17} strokeWidth={2} aria-hidden="true" />
+              </button>
+            </div>
+
+            {mobileTopSlot && (
+              <div className="bread-crumb-toggle-mobile-viewport__search">{mobileTopSlot}</div>
+            )}
+
+            <div className="bread-crumb-toggle-mobile-viewport__scroll" data-lenis-prevent="true">
+              <nav className="bread-crumb-toggle-mobile-viewport__nav" aria-label="Mobile navigation">
+                {links.map((item) => (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.end}
+                    onClick={onCloseMobile}
+                    className={getMobileLinkClass}
+                  >
+                    <span>{item.label}</span>
+                  </NavLink>
+                ))}
+                {mobileExtraLinks.map((extra) => (
+                  <button
+                    key={extra.id}
+                    type="button"
+                    onClick={() => {
+                      onCloseMobile();
+                      if (extra.onClick) extra.onClick();
+                    }}
+                    className="bread-crumb-toggle-mobile-viewport__link"
+                  >
+                    <span>{extra.label}</span>
+                  </button>
+                ))}
+              </nav>
+            </div>
+
+            {(mobileQuickLinksSlot || mobileFooterSlot) && (
+              <div className="bread-crumb-toggle-mobile-viewport__dock">
+                {mobileQuickLinksSlot}
+                {mobileFooterSlot}
+              </div>
+            )}
+          </aside>
+        </div>
       )}
     </>
   );

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import { toast } from 'react-toastify';
+import { toast } from '../lib/notify';
 import {
   LayoutDashboard,
   Package,
@@ -13,6 +13,7 @@ import {
   MessageSquare,
   BarChart3,
   Settings,
+  Sparkles,
   Search,
   Menu,
   PanelLeftClose,
@@ -29,8 +30,15 @@ import {
 } from '../redux/productSlice';
 import { getAdminOrders, updateOrderStatus } from '../redux/orderSlice';
 import { getAdminUsers, deleteAdminUser } from '../redux/adminUserSlice';
-import { logout, setCredentials } from '../redux/authSlice';
+import {
+  logout,
+  setCredentials,
+  clearAdminGatewaySession,
+  selectAdminUserInfo,
+} from '../redux/authSlice';
 import { clearCart } from '../redux/cartSlice';
+import { parseApiJson } from '../lib/accountValidation';
+import { truncateMiddle } from '../lib/textFormat';
 import { Modal, Drawer } from '../components/ui';
 import AdminOverviewSection from './AdminOverviewSection';
 import {
@@ -44,13 +52,14 @@ import {
   AdminUsersView,
   AdminReviewsView,
   AdminAnalyticsView,
+  AdminFeedCustomizeView,
   AdminSettingsView,
 } from './AdminOperationsViews';
 
 const SETTINGS_STORAGE_KEY = 'moises_admin_settings_v1';
 
 const DEFAULT_SETTINGS = {
-  storeName: 'Moises Atelier',
+  storeName: 'Moises',
   lowStockThreshold: 10,
   defaultPeriod: '30d',
   lowStockAlerts: true,
@@ -61,7 +70,11 @@ const readStoredSettings = () => {
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    const parsed = { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    if (String(parsed.storeName || '').trim() === 'Moises Atelier') {
+      parsed.storeName = 'Moises';
+    }
+    return parsed;
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -73,6 +86,7 @@ const NAV_GROUPS = [
     items: [
       { id: 'overview', label: 'Overview', icon: LayoutDashboard },
       { id: 'analytics', label: 'Analytics', icon: BarChart3 },
+      { id: 'feed-customize', label: 'Feed Customize', icon: Sparkles },
     ],
   },
   {
@@ -105,23 +119,39 @@ const NAV_TITLES = NAV_GROUPS.flatMap((g) => g.items).reduce((acc, item) => {
   return acc;
 }, {});
 
+const isAuthErrorMessage = (msg) =>
+  /authorized|token|expired|sign in|admin|forbidden/i.test(String(msg || ''));
+
 function AdminDashboard() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const { userInfo } = useSelector((state) => state.auth);
-  const { products, loading: productsLoading, pages: productPages } = useSelector(
-    (state) => state.products
-  );
-  const { orders, loading: ordersLoading, pages: orderPages } = useSelector(
-    (state) => state.order
-  );
-  const { users, loading: usersLoading, pages: userPages } = useSelector(
-    (state) => state.adminUsers
-  );
+  const userInfo = useSelector((state) => selectAdminUserInfo(state.auth));
+  const {
+    products,
+    loading: productsLoading,
+    error: productsError,
+    pages: productPages,
+  } = useSelector((state) => state.products);
+  const {
+    orders,
+    loading: ordersLoading,
+    error: ordersError,
+    pages: orderPages,
+  } = useSelector((state) => state.order);
+  const {
+    users,
+    loading: usersLoading,
+    error: usersError,
+    pages: userPages,
+  } = useSelector((state) => state.adminUsers);
 
   const [settings, setSettings] = useState(readStoredSettings);
-  const [activeTab, setActiveTab] = useState('overview');
+  const initialTab = searchParams.get('tab');
+  const [activeTab, setActiveTabState] = useState(
+    initialTab && NAV_TITLES[initialTab] ? initialTab : 'overview'
+  );
   const [period, setPeriod] = useState(() => readStoredSettings().defaultPeriod || '30d');
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryPreset, setCategoryPreset] = useState('all');
@@ -135,7 +165,12 @@ function AdminDashboard() {
 
   const [overview, setOverview] = useState(null);
   const [overviewLoading, setOverviewLoading] = useState(true);
+  const [overviewError, setOverviewError] = useState(null);
+  const [overviewAuthError, setOverviewAuthError] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [feedConfig, setFeedConfig] = useState(null);
+  const [feedLoading, setFeedLoading] = useState(true);
+  const [feedError, setFeedError] = useState(null);
 
   // Create / Edit Product Modal
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -156,8 +191,33 @@ function AdminDashboard() {
   const token = userInfo?.token;
   const lowStockThreshold = settings.lowStockThreshold || 10;
 
+  const setActiveTab = useCallback(
+    (tabId) => {
+      const safeTab = NAV_TITLES[tabId] ? tabId : 'overview';
+      setActiveTabState(safeTab);
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (safeTab === 'overview') next.delete('tab');
+          else next.set('tab', safeTab);
+          return next;
+        },
+        { replace: true }
+      );
+    },
+    [setSearchParams]
+  );
+
   const fetchOverview = useCallback(async () => {
-    if (!token) return;
+    if (!token) {
+      setOverviewError('Please sign in with an administrator account to load dashboard metrics.');
+      setOverviewAuthError(true);
+      setOverviewLoading(false);
+      return;
+    }
+    setOverviewLoading(true);
+    setOverviewError(null);
+    setOverviewAuthError(false);
     try {
       const res = await fetch(
         `/api/admin/overview?period=${encodeURIComponent(period)}&lowStockThreshold=${encodeURIComponent(
@@ -170,12 +230,18 @@ function AdminDashboard() {
           },
         }
       );
-      if (res.ok) {
-        const data = await res.json();
-        setOverview(data);
+      const data = await parseApiJson(res);
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          setOverviewAuthError(true);
+        }
+        setOverviewError(data.message || `Failed to load dashboard overview (${res.status})`);
+        return;
       }
+      setOverview(data);
     } catch (error) {
       console.error('Failed to fetch admin overview:', error);
+      setOverviewError(error?.message || 'Unable to connect to the server to load overview metrics.');
     } finally {
       setOverviewLoading(false);
     }
@@ -207,8 +273,49 @@ function AdminDashboard() {
     dispatch(getAdminUsers(currentUserPage));
   }, [dispatch, currentUserPage]);
 
+  const fetchFeedCustomize = useCallback(async () => {
+    if (!token) {
+      setFeedLoading(false);
+      return;
+    }
+    setFeedLoading(true);
+    setFeedError(null);
+    try {
+      const res = await fetch('/api/admin/feed-customize', {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const data = await parseApiJson(res);
+      if (!res.ok) {
+        setFeedError(data.message || `Failed to load feed settings (${res.status})`);
+        return;
+      }
+      setFeedConfig(data);
+    } catch (error) {
+      setFeedError(error?.message || 'Unable to load feed customization.');
+    } finally {
+      setFeedLoading(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadFeed = async () => {
+      await Promise.resolve();
+      if (!cancelled) {
+        await fetchFeedCustomize();
+      }
+    };
+    loadFeed();
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchFeedCustomize, refreshTick]);
+
   const triggerFullRefresh = () => {
     setOverviewLoading(true);
+    setFeedLoading(true);
     setRefreshTick((t) => t + 1);
     dispatch(getAdminProducts(currentProductPage));
     dispatch(getAdminOrders(currentOrderPage));
@@ -340,7 +447,7 @@ function AdminDashboard() {
         },
         body: JSON.stringify({ role: nextRole }),
       });
-      const data = await res.json();
+      const data = await parseApiJson(res);
       if (!res.ok) {
         toast.error(data.message || 'Could not update role');
         return;
@@ -373,7 +480,7 @@ function AdminDashboard() {
           Authorization: `Bearer ${userInfo?.token}`,
         },
       });
-      const data = await res.json();
+      const data = await parseApiJson(res);
       if (!res.ok) {
         toast.error(data.message || 'Failed to remove review');
         return;
@@ -398,6 +505,54 @@ function AdminDashboard() {
     toast.success('Console preferences saved');
   };
 
+  const handleSaveFeedCustomize = async (draftPayload) => {
+    try {
+      const res = await fetch('/api/admin/feed-customize', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(draftPayload),
+      });
+      const data = await parseApiJson(res);
+      if (!res.ok) {
+        toast.error(data.message || 'Failed to publish feed customization');
+        return { ok: false, message: data.message };
+      }
+      setFeedConfig(data);
+      toast.success('Featured Campaign & Spotlight published to Home and Shop.');
+      triggerFullRefresh();
+      return { ok: true };
+    } catch {
+      toast.error('Failed to publish feed customization');
+      return { ok: false, message: 'Network error while saving feed customization.' };
+    }
+  };
+
+  const handleResetFeedCustomize = async () => {
+    try {
+      const res = await fetch('/api/admin/feed-customize', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ reset: true }),
+      });
+      const data = await parseApiJson(res);
+      if (!res.ok) {
+        toast.error(data.message || 'Failed to restore feed defaults');
+        return;
+      }
+      setFeedConfig(data);
+      toast.info('Feed restored to default Moises curation.');
+      triggerFullRefresh();
+    } catch {
+      toast.error('Failed to restore feed defaults');
+    }
+  };
+
   const handleSaveAdminProfile = async (profileForm) => {
     try {
       const res = await fetch('/api/users/profile', {
@@ -413,9 +568,13 @@ function AdminDashboard() {
           phone: profileForm.phone,
         }),
       });
-      const data = await res.json();
+      const data = await parseApiJson(res);
       if (!res.ok) {
         toast.error(data.message || 'Failed to update profile');
+        return;
+      }
+      if (userInfo?.isGatewaySession) {
+        toast.info('Profile editing is only available for permanent admin accounts.');
         return;
       }
       dispatch(
@@ -471,8 +630,9 @@ function AdminDashboard() {
       ['Interval', 'Revenue (INR)', 'Orders'],
       ...series.map((pt) => [pt.label, Math.round(pt.revenue || 0), pt.orders || 0]),
     ];
-    downloadCsv(`moises-overview-${period}.csv`, rows);
-    toast.success(`Exported moises-overview-${period}.csv`);
+    const filename = `moises-overview-${period}.csv`;
+    downloadCsv(filename, rows);
+    toast.success(`Exported ${truncateMiddle(filename, 26)}`);
   };
 
   const handleExportOrdersCsv = () => {
@@ -488,11 +648,17 @@ function AdminDashboard() {
         o.totalPrice || 0,
       ]),
     ];
-    downloadCsv('moises-orders.csv', rows);
-    toast.success('Exported moises-orders.csv');
+    const filename = 'moises-orders.csv';
+    downloadCsv(filename, rows);
+    toast.success(`Exported ${truncateMiddle(filename, 26)}`);
   };
 
   const handleSignOut = () => {
+    if (userInfo?.isGatewaySession) {
+      dispatch(clearAdminGatewaySession());
+      navigate('/');
+      return;
+    }
     dispatch(logout());
     dispatch(clearCart());
     navigate('/login');
@@ -514,8 +680,8 @@ function AdminDashboard() {
           </span>
           {!isCollapsed && (
             <div className="moises-admin-brand-copy">
-              <strong>Moises</strong>
-              <span>{settings.storeName}</span>
+              <strong>{settings.storeName || 'Moises'}</strong>
+              <span>Admin Console</span>
             </div>
           )}
         </Link>
@@ -686,6 +852,7 @@ function AdminDashboard() {
 
         {/* Active View Content */}
         <main className="moises-admin-main">
+          <div key={activeTab} className="moises-admin-view-stage">
           {activeTab === 'overview' && (
             <AdminOverviewSection
               userInfo={userInfo}
@@ -694,6 +861,10 @@ function AdminDashboard() {
               onPeriodChange={handlePeriodChange}
               overview={overview}
               loading={overviewLoading}
+              error={overviewError}
+              isAuthError={overviewAuthError}
+              onRetry={triggerFullRefresh}
+              onReauth={handleSignOut}
               onNavigate={handleTabSelect}
               onInspectOrder={setInspectedOrder}
               onStatusChange={handleStatusChange}
@@ -707,6 +878,10 @@ function AdminDashboard() {
               key={categoryPreset}
               products={products}
               loading={productsLoading}
+              error={productsError}
+              isAuthError={isAuthErrorMessage(productsError)}
+              onRetry={() => dispatch(getAdminProducts(currentProductPage))}
+              onReauth={handleSignOut}
               pages={productPages}
               currentPage={currentProductPage}
               onPageChange={setCurrentProductPage}
@@ -722,7 +897,13 @@ function AdminDashboard() {
           {activeTab === 'categories' && (
             <AdminCategoriesView
               categories={overview?.categoryBreakdown || []}
+              fallbackProducts={products}
+              lowStockThreshold={Number(settings.lowStockThreshold) || 10}
               loading={overviewLoading}
+              error={overviewError}
+              isAuthError={overviewAuthError}
+              onRetry={triggerFullRefresh}
+              onReauth={handleSignOut}
               onCreateInCategory={(cat) => openCreateModal(cat)}
               onOpenProductsForCategory={(cat) => {
                 setCategoryPreset(cat);
@@ -735,6 +916,10 @@ function AdminDashboard() {
             <AdminInventoryView
               products={catalogProducts}
               loading={overviewLoading && productsLoading}
+              error={overviewError || productsError}
+              isAuthError={overviewAuthError || isAuthErrorMessage(productsError)}
+              onRetry={triggerFullRefresh}
+              onReauth={handleSignOut}
               searchQuery={searchQuery}
               lowStockThreshold={Number(settings.lowStockThreshold) || 10}
               onUpdateStock={handleQuickStockUpdate}
@@ -746,6 +931,10 @@ function AdminDashboard() {
             <AdminOrdersView
               orders={orders}
               loading={ordersLoading}
+              error={ordersError}
+              isAuthError={isAuthErrorMessage(ordersError)}
+              onRetry={() => dispatch(getAdminOrders(currentOrderPage))}
+              onReauth={handleSignOut}
               pages={orderPages}
               currentPage={currentOrderPage}
               onPageChange={setCurrentOrderPage}
@@ -760,6 +949,10 @@ function AdminDashboard() {
             <AdminCustomersView
               customers={overview?.customers || []}
               loading={overviewLoading}
+              error={overviewError}
+              isAuthError={overviewAuthError}
+              onRetry={triggerFullRefresh}
+              onReauth={handleSignOut}
               searchQuery={searchQuery}
             />
           )}
@@ -768,6 +961,10 @@ function AdminDashboard() {
             <AdminUsersView
               users={users}
               loading={usersLoading}
+              error={usersError}
+              isAuthError={isAuthErrorMessage(usersError)}
+              onRetry={() => dispatch(getAdminUsers(currentUserPage))}
+              onReauth={handleSignOut}
               pages={userPages}
               currentPage={currentUserPage}
               onPageChange={setCurrentUserPage}
@@ -783,6 +980,10 @@ function AdminDashboard() {
               reviews={overview?.reviews || []}
               averageRating={overview?.metrics?.averageRating || 0}
               loading={overviewLoading}
+              error={overviewError}
+              isAuthError={overviewAuthError}
+              onRetry={triggerFullRefresh}
+              onReauth={handleSignOut}
               searchQuery={searchQuery}
               onDeleteReview={handleDeleteReview}
             />
@@ -792,9 +993,27 @@ function AdminDashboard() {
             <AdminAnalyticsView
               overview={overview}
               loading={overviewLoading}
+              error={overviewError}
+              isAuthError={overviewAuthError}
+              onRetry={triggerFullRefresh}
+              onReauth={handleSignOut}
               period={period}
               onPeriodChange={handlePeriodChange}
               onExportCsv={handleExportOverviewCsv}
+            />
+          )}
+
+          {activeTab === 'feed-customize' && (
+            <AdminFeedCustomizeView
+              feedConfig={feedConfig}
+              catalogProducts={catalogProducts}
+              loading={feedLoading}
+              error={feedError}
+              isAuthError={isAuthErrorMessage(feedError)}
+              onRetry={fetchFeedCustomize}
+              onReauth={handleSignOut}
+              onSaveFeed={handleSaveFeedCustomize}
+              onResetFeed={handleResetFeedCustomize}
             />
           )}
 
@@ -806,6 +1025,7 @@ function AdminDashboard() {
               onSaveProfile={handleSaveAdminProfile}
             />
           )}
+          </div>
         </main>
       </div>
 

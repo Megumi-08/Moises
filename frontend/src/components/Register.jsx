@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
-import { toast } from 'react-toastify';
+import { toast } from '../lib/notify';
 import {
   User,
   Mail,
@@ -157,7 +157,7 @@ function Register() {
           className="auth-box glassmorphism auth-box--butterflies"
           aria-labelledby="register-heading"
         >
-          <p className="auth-eyebrow">Moises Atelier</p>
+          <p className="auth-eyebrow">Moises</p>
           <h1 id="register-heading" className="auth-main-title">
             Create your account
           </h1>

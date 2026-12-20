@@ -23,13 +23,18 @@ export const createPaymentIntent = async (req, res) => {
     }
 
     const numericAmount = Number(req.body?.amount);
-    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+    if (!Number.isFinite(numericAmount) || numericAmount < 1 || numericAmount > 10000000) {
       return res.status(400).json({ message: 'Invalid payment amount.' });
+    }
+
+    const amountInPaise = Math.round(numericAmount * 100);
+    if (amountInPaise < 100) {
+      return res.status(400).json({ message: 'Minimum payment amount is ₹1.' });
     }
 
     // Stripe expects amounts in the smallest currency unit (paise for INR).
     const paymentIntent = await stripe.paymentIntents.create({
-      amount: Math.round(numericAmount * 100),
+      amount: amountInPaise,
       currency: 'inr',
     });
 

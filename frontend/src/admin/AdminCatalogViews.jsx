@@ -11,6 +11,7 @@ import {
   Search,
 } from 'lucide-react';
 import { LoadingSkeleton, EmptyState } from '../components/ui';
+import AdminErrorBanner from './AdminErrorBanner';
 
 function Thumb({ src, name }) {
   const [failed, setFailed] = useState(false);
@@ -40,6 +41,10 @@ function Thumb({ src, name }) {
 export function AdminProductsView({
   products = [],
   loading,
+  error,
+  isAuthError,
+  onRetry,
+  onReauth,
   pages,
   currentPage,
   onPageChange,
@@ -103,6 +108,13 @@ export function AdminProductsView({
         </button>
       </div>
 
+      <AdminErrorBanner
+        error={error}
+        isAuthError={isAuthError}
+        onRetry={onRetry}
+        onReauth={onReauth}
+      />
+
       {/* Filters Toolbar */}
       <div className="moises-admin-toolbar">
         <div className="moises-admin-toolbar__search">
@@ -148,7 +160,7 @@ export function AdminProductsView({
 
       <section className="moises-admin-pane">
         {loading ? (
-          <LoadingSkeleton variant="table" lines={6} />
+          <LoadingSkeleton count={6} height="34px" />
         ) : filtered.length === 0 ? (
           <EmptyState
             icon={Package}
@@ -324,10 +336,44 @@ export function AdminProductsView({
    ========================================= */
 export function AdminCategoriesView({
   categories = [],
+  fallbackProducts = [],
+  lowStockThreshold = 10,
   loading,
+  error,
+  isAuthError,
+  onRetry,
+  onReauth,
   onCreateInCategory,
   onOpenProductsForCategory,
 }) {
+  const displayCategories = useMemo(() => {
+    if (categories.length > 0) return categories;
+    if (!fallbackProducts.length) return [];
+    const grouped = new Map();
+    fallbackProducts.forEach((p) => {
+      const cat = String(p.category || 'general').toLowerCase();
+      if (!grouped.has(cat)) {
+        grouped.set(cat, {
+          category: cat,
+          productCount: 0,
+          totalStock: 0,
+          inventoryValue: 0,
+          revenue: 0,
+          unitsSold: 0,
+          lowStockCount: 0,
+        });
+      }
+      const entry = grouped.get(cat);
+      const stock = Number(p.stock || 0);
+      const price = Number(p.price || 0);
+      entry.productCount += 1;
+      entry.totalStock += stock;
+      entry.inventoryValue += stock * price;
+      if (stock <= lowStockThreshold) entry.lowStockCount += 1;
+    });
+    return Array.from(grouped.values());
+  }, [categories, fallbackProducts, lowStockThreshold]);
+
   return (
     <div className="moises-admin-stack">
       <div className="moises-admin-page-head">
@@ -347,15 +393,22 @@ export function AdminCategoriesView({
         </button>
       </div>
 
-      {loading ? (
+      <AdminErrorBanner
+        error={error}
+        isAuthError={isAuthError}
+        onRetry={onRetry}
+        onReauth={onReauth}
+      />
+
+      {loading && displayCategories.length === 0 ? (
         <div className="moises-admin-cat-grid">
           {[1, 2].map((i) => (
             <div key={i} className="moises-admin-pane">
-              <LoadingSkeleton variant="text" lines={4} />
+              <LoadingSkeleton count={4} height="22px" />
             </div>
           ))}
         </div>
-      ) : categories.length === 0 ? (
+      ) : displayCategories.length === 0 ? (
         <EmptyState
           icon={Layers}
           title="No categories found"
@@ -366,7 +419,7 @@ export function AdminCategoriesView({
       ) : (
         <>
           <div className="moises-admin-cat-grid">
-            {categories.map((cat) => (
+            {displayCategories.map((cat) => (
               <article key={cat.category} className="moises-admin-pane moises-admin-cat-card">
                 <div className="moises-admin-cat-card__top">
                   <div>
@@ -442,7 +495,7 @@ export function AdminCategoriesView({
                   </tr>
                 </thead>
                 <tbody>
-                  {categories.map((cat) => (
+                  {displayCategories.map((cat) => (
                     <tr key={cat.category}>
                       <td className="moises-admin-cap moises-admin-cell-strong">
                         {cat.category}
@@ -472,6 +525,10 @@ export function AdminCategoriesView({
 export function AdminInventoryView({
   products = [],
   loading,
+  error,
+  isAuthError,
+  onRetry,
+  onReauth,
   searchQuery,
   lowStockThreshold = 10,
   onUpdateStock,
@@ -540,6 +597,13 @@ export function AdminInventoryView({
         </div>
       </div>
 
+      <AdminErrorBanner
+        error={error}
+        isAuthError={isAuthError}
+        onRetry={onRetry}
+        onReauth={onReauth}
+      />
+
       <div className="moises-admin-toolbar">
         <div className="moises-admin-toolbar__search">
           <Search size={15} aria-hidden="true" />
@@ -575,7 +639,7 @@ export function AdminInventoryView({
 
       <section className="moises-admin-pane">
         {loading ? (
-          <LoadingSkeleton variant="table" lines={6} />
+          <LoadingSkeleton count={6} height="34px" />
         ) : filtered.length === 0 ? (
           <EmptyState
             icon={AlertTriangle}

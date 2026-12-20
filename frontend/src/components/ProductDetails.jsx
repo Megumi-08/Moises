@@ -5,7 +5,6 @@ import {
   Minus,
   Plus,
   ShoppingBag,
-  Heart,
   Star,
   ChevronLeft,
   ChevronRight,
@@ -15,13 +14,15 @@ import {
   RotateCcw,
   ArrowRight,
   PackageSearch,
+  Ruler,
 } from 'lucide-react';
-import { toast } from 'react-toastify';
+import { toast } from '../lib/notify';
 import { addToCart } from '../redux/cartSlice';
 import { addToCloudWishlist, removeFromCloudWishlist } from '../redux/wishlistSlice';
+import { useSizeGuide } from '../context/useSizeGuide';
 import ProductReviews from './ProductReviews';
 import ProductCard from './ProductCard';
-import { Button, IconButton, Badge, LoadingSkeleton, EmptyState, Modal, SectionHeading } from './ui';
+import { Button, Badge, LoadingSkeleton, EmptyState, Modal, SectionHeading, WishlistHeartButton } from './ui';
 import { scrollToAnchor } from '../hooks/useLenisScroll';
 
 const FASHION_SIZES = ['S', 'M', 'L', 'XL', 'XXL'];
@@ -30,6 +31,7 @@ function ProductDetails() {
   const { id } = useParams();
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const { openSizeGuide } = useSizeGuide();
 
   const { userInfo } = useSelector((state) => state.auth);
   const wishlistItems = useSelector((state) => state.wishlist.wishlistItems) || [];
@@ -170,9 +172,9 @@ function ProductDetails() {
         : 0;
 
   const stockLabel = isOutOfStock
-    ? 'Sold Out'
+    ? 'Out of Stock'
     : product.stock <= 5
-      ? `Only ${product.stock} left in stock`
+      ? `Low Stock — Only ${product.stock} left`
       : 'In Stock · Ready to Ship';
 
   const handleAddToCart = () => {
@@ -194,10 +196,8 @@ function ProductDetails() {
     }
     if (inWishlist) {
       dispatch(removeFromCloudWishlist(product));
-      toast.info('Removed from wishlist');
     } else {
       dispatch(addToCloudWishlist(product));
-      toast.success('Saved to wishlist');
     }
   };
 
@@ -236,8 +236,10 @@ function ProductDetails() {
             <div className="moises-pdp__stage">
               {currentImg && !hasCurrentImgError ? (
                 <img
+                  key={currentImg}
                   src={currentImg}
                   alt={product.name}
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   onError={() =>
                     setImgErrorMap((prev) => ({ ...prev, [activeImageIdx]: true }))
@@ -354,10 +356,27 @@ function ProductDetails() {
             {/* Variant / Size Selection */}
             <div className="moises-pdp__variants">
               <div className="moises-pdp__variant-header">
-                <span>{isFashion ? 'Select Size' : 'Edition / Volume'}</span>
-                <span className="moises-pdp__variant-selected">
-                  {isFashion ? selectedSize : 'Standard'}
+                <span>
+                  {isFashion ? 'Select Size' : 'Edition / Volume'}{' '}
+                  <strong className="moises-pdp__variant-selected">
+                    · {isFashion ? selectedSize : 'Standard'}
+                  </strong>
                 </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    openSizeGuide({
+                      initialTab: isFashion ? 'clothing' : 'beauty',
+                      currentSize: selectedSize,
+                      productName: product.name,
+                      onApplySize: isFashion ? (sz) => setSelectedSize(sz) : null,
+                    })
+                  }
+                  className="moises-pdp__fit-trigger"
+                >
+                  <Ruler size={13} strokeWidth={1.85} aria-hidden="true" />
+                  <span>{isFashion ? 'Size & Fit Guide' : 'Volume & Routine Guide'}</span>
+                </button>
               </div>
 
               {isFashion ? (
@@ -377,7 +396,7 @@ function ProductDetails() {
               ) : (
                 <div className="moises-pdp__size-grid">
                   <button type="button" aria-pressed="true" className="moises-pdp__size-btn is-active">
-                    Standard Atelier Size
+                    Standard Size
                   </button>
                 </div>
               )}
@@ -423,15 +442,13 @@ function ProductDetails() {
                     : `Add to Bag · ₹${(currentPrice * quantity).toLocaleString()}`}
               </Button>
 
-              <IconButton
+              <WishlistHeartButton
                 size="lg"
-                active={inWishlist}
-                aria-label={inWishlist ? 'Remove from wishlist' : 'Save to wishlist'}
-                onClick={handleToggleWishlist}
+                checked={inWishlist}
+                ariaLabel={inWishlist ? 'Remove from wishlist' : 'Save to wishlist'}
+                onToggle={handleToggleWishlist}
                 className="moises-pdp__wish-btn"
-              >
-                <Heart size={18} fill={inWishlist ? 'currentColor' : 'none'} strokeWidth={1.75} />
-              </IconButton>
+              />
             </div>
 
             {addedFeedback && (
@@ -444,7 +461,7 @@ function ProductDetails() {
               </div>
             )}
 
-            {/* Atelier Service Guarantees */}
+            {/* Service Guarantees */}
             <div className="moises-pdp__assurances">
               <div className="moises-pdp__assurance-item">
                 <Truck size={16} strokeWidth={1.75} />
@@ -498,11 +515,11 @@ function ProductDetails() {
                 </div>
                 <div className="moises-pdp__spec-row">
                   <dt>Availability</dt>
-                  <dd>{isOutOfStock ? 'Currently Sold Out' : `${product.stock} units in atelier stock`}</dd>
+                  <dd>{isOutOfStock ? 'Currently Sold Out' : `${product.stock} units ready to ship`}</dd>
                 </div>
                 <div className="moises-pdp__spec-row">
                   <dt>{isFashion ? 'Sizing Range' : 'Format'}</dt>
-                  <dd>{isFashion ? 'S, M, L, XL, XXL (True to tailored fit)' : 'Full Atelier Retail Size'}</dd>
+                  <dd>{isFashion ? 'S, M, L, XL, XXL (True to tailored fit)' : 'Full Retail Size'}</dd>
                 </div>
                 <div className="moises-pdp__spec-row">
                   <dt>Dispatch</dt>

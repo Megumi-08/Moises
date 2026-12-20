@@ -1,108 +1,328 @@
-import { useEffect } from 'react';
-import { getCloudWishlist, removeFromCloudWishlist, clearLocalWishlist } from '../redux/wishlistSlice';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useSelector, useDispatch } from 'react-redux';
-import { Link } from 'react-router-dom';
+import {
+  X,
+  ShoppingBag,
+  Heart,
+  Copy,
+  Check,
+  Trash2,
+  ArrowRight,
+  Share2,
+} from 'lucide-react';
+import {
+  getCloudWishlist,
+  removeFromCloudWishlist,
+  clearLocalWishlist,
+} from '../redux/wishlistSlice';
 import { addToCart } from '../redux/cartSlice';
-import { X } from 'lucide-react';
+import { toast } from '../lib/notify';
+import { buildWishlistShareUrl, truncateMiddle } from '../lib/textFormat';
+import { Button, EmptyState } from './ui';
 
 function Wishlist() {
-  const wishlistItems = useSelector((state) => state.wishlist.wishlistItems);
-  const userInfo = useSelector((state) => state.auth.userInfo); // 1. Added the Auth selector
+  const rawWishlistItems = useSelector((state) => state.wishlist.wishlistItems);
+  const wishlistItems = useMemo(() => rawWishlistItems || [], [rawWishlistItems]);
+  const userInfo = useSelector((state) => state.auth.userInfo);
   const dispatch = useDispatch();
+  const navigate = useNavigate();
 
-  // 2. THE NEW BRAIN: Fetch the cloud wishlist when the component loads
+  const [imgErrors, setImgErrors] = useState({});
+  const [copied, setCopied] = useState(false);
+
   useEffect(() => {
     if (userInfo) {
       dispatch(getCloudWishlist());
     }
   }, [dispatch, userInfo]);
 
+  const shareUrl = useMemo(() => {
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'https://moises.store';
+    return buildWishlistShareUrl(origin, wishlistItems);
+  }, [wishlistItems]);
+
+  const displayShareUrl = useMemo(() => truncateMiddle(shareUrl, 40), [shareUrl]);
+
+  const handleAddSingle = (item) => {
+    if (Number(item.stock ?? 0) === 0) {
+      toast.info('This piece is currently out of stock.');
+      return;
+    }
+    const chosenSize =
+      item.size || (item.category === 'fashion' ? 'M' : 'Standard');
+    dispatch(addToCart({ ...item, cartQuantity: 1, size: chosenSize }));
+    toast.success(`${item.name} added to bag`);
+  };
+
   const handleAddAllToCart = () => {
-    wishlistItems.forEach(item => {
-      // Add a default quantity of 1 for wishlist transfers
-      dispatch(addToCart({ ...item, cartQuantity: 1 })); 
+    const available = wishlistItems.filter((item) => Number(item.stock ?? 1) > 0);
+    if (available.length === 0) {
+      toast.warning('No in-stock wishlist items available to add.');
+      return;
+    }
+    available.forEach((item) => {
+      const chosenSize =
+        item.size || (item.category === 'fashion' ? 'M' : 'Standard');
+      dispatch(addToCart({ ...item, cartQuantity: 1, size: chosenSize }));
     });
+    toast.success(
+      `Added ${available.length} ${available.length === 1 ? 'piece' : 'pieces'} to bag`
+    );
+  };
+
+  const handleRemoveItem = (item) => {
+    dispatch(removeFromCloudWishlist(item));
+  };
+
+  const handleClearWishlist = () => {
+    dispatch(clearLocalWishlist());
+  };
+
+  const handleCopyShareLink = async () => {
+    try {
+      let didCopy = false;
+      if (navigator?.clipboard?.writeText) {
+        try {
+          await navigator.clipboard.writeText(shareUrl);
+          didCopy = true;
+        } catch {
+          didCopy = false;
+        }
+      }
+      if (!didCopy) {
+        const helper = document.createElement('textarea');
+        helper.value = shareUrl;
+        helper.setAttribute('readonly', '');
+        helper.style.position = 'fixed';
+        helper.style.left = '-9999px';
+        helper.style.opacity = '0';
+        document.body.appendChild(helper);
+        helper.select();
+        didCopy = document.execCommand('copy');
+        document.body.removeChild(helper);
+      }
+      if (didCopy) {
+        setCopied(true);
+        toast.success('Wishlist link copied to clipboard.');
+        window.setTimeout(() => setCopied(false), 2400);
+      } else {
+        toast.error('Unable to copy link automatically. Please copy from the field.');
+      }
+    } catch {
+      toast.error('Unable to copy link automatically. Please copy from the field.');
+    }
   };
 
   return (
-    <div className="wishlist-wrapper bg-gradient-sunrise" style={{ minHeight: '100vh', padding: '60px 5%' }}>
-      <div style={{ maxWidth: '1000px', margin: '0 auto' }}>
-        
-        <div style={{ textAlign: 'center', marginBottom: '40px' }}>
-          <h1 style={{ fontSize: '36px', fontFamily: 'var(--font-heading)', color: '#111' }}>Wishlist</h1>
-          <p style={{ color: '#555' }}>Home / Wishlist</p>
-        </div>
-
-        <div className="glass-panel" style={{ padding: '30px', borderRadius: '16px' }}>
-          {/* Header Row */}
-          <div style={{ display: 'grid', gridTemplateColumns: '0.5fr 2fr 1fr 1fr 1fr 1fr', gap: '15px', paddingBottom: '15px', borderBottom: '2px solid rgba(0,0,0,0.05)', fontWeight: '600', color: '#111', fontSize: '14px' }}>
-            <div></div>
-            <div>Product</div>
-            <div>Price</div>
-            <div>Date Added</div>
-            <div>Stock Status</div>
-            <div></div>
+    <div className="moises-wishlist">
+      <div className="moises-wishlist__shell">
+        <header className="moises-wishlist__header">
+          <div>
+            <p className="moises-section__eyebrow">Saved Curation</p>
+            <h1 className="moises-wishlist__title">Wishlist</h1>
           </div>
-
-          {/* Map through real wishlist items */}
-          {wishlistItems.length === 0 ? (
-            <div style={{ padding: '40px', textAlign: 'center', color: '#666' }}>Your wishlist is empty. <Link to="/shop">Explore products.</Link></div>
-          ) : (
-            /* THE UX UPGRADE: The Scrollable Container */
-            <div 
-              className="wishlist-scroll-container" 
-              style={{ 
-                maxHeight: '450px', /* Keeps the UI locked in place */
-                overflowY: 'auto', 
-                paddingRight: '10px' 
-              }}
-            >
-              {wishlistItems.map((item) => (
-                <div key={item.id || item._id} style={{ display: 'grid', gridTemplateColumns: '0.5fr 2fr 1fr 1fr 1fr 1fr', gap: '15px', alignItems: 'center', padding: '20px 0', borderBottom: '1px solid rgba(0,0,0,0.05)' }}>
-                  
-                  {/* 3. FIXED: Changed to removeFromCloudWishlist */}
-                  <button onClick={() => dispatch(removeFromCloudWishlist(item))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#888' }}><X size={18} /></button>
-                  
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
-                    <img src={item.images ? item.images[0] : item.image} alt={item.name} style={{ width: '60px', height: '60px', objectFit: 'cover', borderRadius: '8px' }} />
-                    <div>
-                      <h4 style={{ margin: '0 0 5px 0', fontSize: '14px' }}>{item.name}</h4>
-                      <p style={{ margin: 0, fontSize: '12px', color: '#666' }}>Color: {item.color} | Size: {item.size}</p>
-                    </div>
-                  </div>
-
-                  <div style={{ fontWeight: '600', fontSize: '14px' }}>₹{item.price.toLocaleString()}</div>
-                  <div style={{ color: '#666', fontSize: '13px' }}>{item.date || 'Just now'}</div>
-                  <div style={{ color: '#10B981', fontSize: '13px', fontWeight: '600' }}>In Stock</div>
-                  
-                  <button 
-                    onClick={() => dispatch(addToCart({ ...item, cartQuantity: 1 }))}
-                    style={{ border: '1px solid #111', background: 'transparent', padding: '8px 15px', borderRadius: '4px', cursor: 'pointer', fontWeight: '600', fontSize: '12px' }}
-                  >
-                    Add to Cart
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Footer Actions */}
           {wishlistItems.length > 0 && (
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '30px', paddingTop: '20px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <span style={{ fontSize: '14px', fontWeight: '600' }}>Wishlist link:</span>
-                <input type="text" readOnly value="https://www.moises.com/wishlist/8392" style={{ padding: '8px', border: '1px solid #ddd', borderRadius: '4px', width: '250px', fontSize: '12px', background: '#f9f9f9' }} />
-                <button style={{ background: '#111', color: '#fff', border: 'none', padding: '8px 15px', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}>Copy</button>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
-                {/* 4. FIXED: Changed to clearLocalWishlist */}
-                <button onClick={() => dispatch(clearLocalWishlist())} style={{ background: 'none', border: 'none', textDecoration: 'underline', cursor: 'pointer', fontWeight: '600', fontSize: '14px' }}>Clear Wishlist</button>
-                <button onClick={handleAddAllToCart} style={{ background: '#111', color: '#fff', border: 'none', padding: '12px 25px', borderRadius: '4px', cursor: 'pointer', fontWeight: '600' }}>Add All to Cart</button>
-              </div>
+            <div className="moises-wishlist__header-meta">
+              <span className="tabular-nums">
+                {wishlistItems.length} {wishlistItems.length === 1 ? 'saved piece' : 'saved pieces'}
+              </span>
+              <button
+                type="button"
+                onClick={handleClearWishlist}
+                className="moises-wishlist__clear-btn"
+              >
+                <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
+                <span>Clear Wishlist</span>
+              </button>
             </div>
           )}
+        </header>
 
-        </div>
+        {wishlistItems.length === 0 ? (
+          <EmptyState
+            icon={<Heart size={28} strokeWidth={1.6} />}
+            title="Your wishlist is empty"
+            description="Bookmark silhouettes and skincare rituals while browsing so you can revisit or transfer them to your bag anytime."
+            action={
+              <Button variant="primary" size="md" onClick={() => navigate('/shop')}>
+                Explore Collection
+              </Button>
+            }
+          />
+        ) : (
+          <div className="moises-wishlist__panel">
+            {/* Desktop Column Header */}
+            <div className="moises-wishlist__head-row" aria-hidden="true">
+              <span />
+              <span>Product</span>
+              <span>Price</span>
+              <span>Availability</span>
+              <span className="moises-wishlist__head-action">Action</span>
+            </div>
+
+            {/* Bounded Scroll Container across Mobile, Tablet & Desktop */}
+            <div
+              className="moises-wishlist__scroll"
+              role="region"
+              aria-label="Saved wishlist items"
+              data-lenis-prevent="true"
+            >
+              {wishlistItems.map((item) => {
+                const key = item._id || item.id;
+                const imgSrc =
+                  item.images && item.images.length > 0 ? item.images[0] : item.image;
+                const hasError = Boolean(imgErrors[key]);
+                const stockCount = item.stock ?? 10;
+                const isOutOfStock = stockCount === 0;
+                const isLowStock = stockCount > 0 && stockCount <= 5;
+                const stockText = isOutOfStock
+                  ? 'Out of Stock'
+                  : isLowStock
+                    ? `Low Stock — Only ${stockCount} left`
+                    : 'In Stock';
+
+                return (
+                  <article key={key} className="moises-wishlist__item">
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveItem(item)}
+                      aria-label={`Remove ${item.name} from wishlist`}
+                      className="moises-wishlist__remove"
+                    >
+                      <X size={16} strokeWidth={1.75} />
+                    </button>
+
+                    <div className="moises-wishlist__product">
+                      <Link
+                        to={`/product/${item._id}`}
+                        className="moises-wishlist__media"
+                      >
+                        {imgSrc && !hasError ? (
+                          <img
+                            src={imgSrc}
+                            alt={item.name}
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            onError={() =>
+                              setImgErrors((prev) => ({ ...prev, [key]: true }))
+                            }
+                            className="moises-wishlist__img"
+                          />
+                        ) : (
+                          <div className="moises-product-card__fallback">
+                            <span className="moises-product-card__fallback-cat">
+                              {item.category || 'Moises'}
+                            </span>
+                          </div>
+                        )}
+                      </Link>
+
+                      <div className="moises-wishlist__copy">
+                        <div className="moises-wishlist__tags">
+                          {item.category && (
+                            <span className="is-capitalize">{item.category}</span>
+                          )}
+                          {item.color && <span>{item.color}</span>}
+                          {item.size && <span>Size {item.size}</span>}
+                        </div>
+                        <Link
+                          to={`/product/${item._id}`}
+                          className="moises-wishlist__name"
+                        >
+                          {item.name}
+                        </Link>
+                      </div>
+                    </div>
+
+                    <div className="moises-wishlist__meta-row">
+                      <div className="moises-wishlist__price tabular-nums">
+                        ₹{Number(item.price || 0).toLocaleString()}
+                      </div>
+
+                      <div
+                        className={`moises-wishlist__stock ${
+                          isOutOfStock
+                            ? 'is-out'
+                            : isLowStock
+                              ? 'is-low'
+                              : 'is-in'
+                        }`}
+                      >
+                        <span className="moises-wishlist__stock-dot" aria-hidden="true" />
+                        <span>{stockText}</span>
+                      </div>
+                    </div>
+
+                    <div className="moises-wishlist__action">
+                      <Button
+                        variant={isOutOfStock ? 'secondary' : 'primary'}
+                        size="sm"
+                        disabled={isOutOfStock}
+                        onClick={() => handleAddSingle(item)}
+                        leftIcon={<ShoppingBag size={14} strokeWidth={1.75} />}
+                      >
+                        {isOutOfStock ? 'Sold Out' : 'Add to Bag'}
+                      </Button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+
+            {/* Footer Controls */}
+            <div className="moises-wishlist__footer">
+              <div className="moises-wishlist__share">
+                <span className="moises-wishlist__share-label">
+                  <Share2 size={14} strokeWidth={1.75} aria-hidden="true" />
+                  <span>Share Link</span>
+                </span>
+                <div className="moises-wishlist__share-box">
+                  <input
+                    type="text"
+                    readOnly
+                    value={displayShareUrl}
+                    title={shareUrl}
+                    aria-label="Shareable wishlist link"
+                    className="moises-wishlist__share-input slashed-zero"
+                  />
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={handleCopyShareLink}
+                    leftIcon={
+                      copied ? (
+                        <Check size={14} strokeWidth={2} />
+                      ) : (
+                        <Copy size={14} strokeWidth={1.75} />
+                      )
+                    }
+                  >
+                    {copied ? 'Copied' : 'Copy'}
+                  </Button>
+                </div>
+              </div>
+
+              <div className="moises-wishlist__bulk">
+                <Link to="/shop" className="moises-editorial__text-link">
+                  <span>Continue Browsing</span>
+                  <ArrowRight size={14} className="moises-cta-arrow" />
+                </Link>
+                <Button
+                  variant="primary"
+                  size="md"
+                  onClick={handleAddAllToCart}
+                  leftIcon={<ShoppingBag size={15} strokeWidth={1.75} />}
+                >
+                  Add All to Bag
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

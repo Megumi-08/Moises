@@ -11,3 +11,5 @@ export { default as Badge } from './Badge';
 export { default as LoadingSkeleton } from './LoadingSkeleton';
 export { default as EmptyState } from './EmptyState';
 export { ToastNotification, AppToastContainer } from './ToastNotification';
+export { default as WishlistHeartButton } from './WishlistHeartButton';
+export { default as StylistAiLoader } from './StylistAiLoader';

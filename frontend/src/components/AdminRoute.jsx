@@ -1,11 +1,11 @@
 import { Navigate, Outlet } from 'react-router-dom';
 import { useSelector } from 'react-redux';
+import { selectAdminUserInfo } from '../redux/authSlice';
 
 const AdminRoute = () => {
-  const { userInfo } = useSelector((state) => state.auth);
+  const adminUser = useSelector((state) => selectAdminUserInfo(state.auth));
 
-  // If they are logged in AND their role is admin, let them pass. Otherwise, kick them to Home.
-  return userInfo && userInfo.role === 'admin' ? (
+  return adminUser && adminUser.role === 'admin' && adminUser.token ? (
     <Outlet />
   ) : (
     <Navigate to="/" replace />

@@ -65,16 +65,20 @@ const wishlistSlice = createSlice({
     wishlistItems: [],
     loading: false,
     error: null,
+    pendingSnapshots: {},
   },
   reducers: {
     clearLocalWishlist: (state) => {
       state.wishlistItems = [];
-    }
+      state.pendingSnapshots = {};
+    },
   },
   extraReducers: (builder) => {
     builder
       // Handle fetching data on page load
-      .addCase(getCloudWishlist.pending, (state) => { state.loading = true; })
+      .addCase(getCloudWishlist.pending, (state) => {
+        state.loading = true;
+      })
       .addCase(getCloudWishlist.fulfilled, (state, action) => {
         state.loading = false;
         state.wishlistItems = action.payload;
@@ -83,12 +87,46 @@ const wishlistSlice = createSlice({
         state.loading = false;
         state.error = action.payload;
       })
-      // When we add or remove an item, MongoDB sends back the perfectly updated array!
+      // Optimistic toggle so heart UI + burst animate instantaneously on click
+      .addCase(addToCloudWishlist.pending, (state, action) => {
+        const product = action.meta.arg;
+        state.pendingSnapshots[action.meta.requestId] = [...state.wishlistItems];
+        if (product?._id && !state.wishlistItems.some((i) => String(i._id) === String(product._id))) {
+          state.wishlistItems.unshift(product);
+        }
+      })
       .addCase(addToCloudWishlist.fulfilled, (state, action) => {
+        delete state.pendingSnapshots[action.meta.requestId];
         state.wishlistItems = action.payload;
       })
+      .addCase(addToCloudWishlist.rejected, (state, action) => {
+        const snap = state.pendingSnapshots[action.meta.requestId];
+        if (snap) {
+          state.wishlistItems = snap;
+        }
+        delete state.pendingSnapshots[action.meta.requestId];
+        state.error = action.payload;
+      })
+      .addCase(removeFromCloudWishlist.pending, (state, action) => {
+        const product = action.meta.arg;
+        state.pendingSnapshots[action.meta.requestId] = [...state.wishlistItems];
+        if (product?._id) {
+          state.wishlistItems = state.wishlistItems.filter(
+            (i) => String(i._id) !== String(product._id)
+          );
+        }
+      })
       .addCase(removeFromCloudWishlist.fulfilled, (state, action) => {
+        delete state.pendingSnapshots[action.meta.requestId];
         state.wishlistItems = action.payload;
+      })
+      .addCase(removeFromCloudWishlist.rejected, (state, action) => {
+        const snap = state.pendingSnapshots[action.meta.requestId];
+        if (snap) {
+          state.wishlistItems = snap;
+        }
+        delete state.pendingSnapshots[action.meta.requestId];
+        state.error = action.payload;
       });
   },
 });

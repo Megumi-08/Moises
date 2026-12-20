@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import gsap from 'gsap';
+import { gsap, isReducedMotionPreferred } from '../../lib/animationEngine';
 
 function Magnet({
   children,
@@ -15,10 +15,7 @@ function Magnet({
   useEffect(() => {
     const outer = magnetRef.current;
     const inner = innerRef.current;
-    if (!outer || !inner || disabled) return undefined;
-
-    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReducedMotion) return undefined;
+    if (!outer || !inner || disabled || isReducedMotionPreferred()) return undefined;
 
     const xTo = gsap.quickTo(outer, 'x', { duration: 0.32, ease: 'power3.out' });
     const yTo = gsap.quickTo(outer, 'y', { duration: 0.32, ease: 'power3.out' });
@@ -49,6 +46,7 @@ function Magnet({
     return () => {
       outer.removeEventListener('pointermove', handleMove);
       outer.removeEventListener('pointerleave', handleLeave);
+      gsap.killTweensOf([outer, inner]);
     };
   }, [strength, innerStrength, disabled]);
 

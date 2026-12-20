@@ -1,12 +1,12 @@
 import { useState, useRef, useEffect } from 'react';
-import { Heart, User, ShoppingBag, LogOut, Search, X } from 'lucide-react';
+import { Heart, User, ShoppingBag, Search, X, ArrowRight } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { useSelector, useDispatch } from 'react-redux';
-import { logout } from '../redux/authSlice';
-import { clearCart } from '../redux/cartSlice';
-import { Navigation, IconButton, SearchBar, Button } from './ui';
+import { useDispatch, useSelector } from 'react-redux';
+import { getCloudWishlist, clearLocalWishlist } from '../redux/wishlistSlice';
+import { useSizeGuide } from '../context/useSizeGuide';
+import { Navigation, IconButton, SearchBar } from './ui';
 
-const LOGO_SRC = '/assets/aistudio/Moises_Logo_on_a_Glossy_Halftone_Background_781176ec.png';
+const LOGO_SRC = '/assets/images/Moises_Logo_on_a_Glossy_Halftone_Background_781176ec.png';
 
 const PRIMARY_NAV_LINKS = [
   { to: '/', label: 'Home', end: true },
@@ -17,9 +17,10 @@ const PRIMARY_NAV_LINKS = [
 ];
 
 function Navbar() {
-  const dispatch = useDispatch();
   const navigate = useNavigate();
   const location = useLocation();
+  const dispatch = useDispatch();
+  const { openSizeGuide } = useSizeGuide();
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [keyword, setKeyword] = useState('');
@@ -29,12 +30,21 @@ function Navbar() {
   const mobileSearchInputRef = useRef(null);
 
   const cartItems = useSelector((state) => state.cart.cartItems);
+  const wishlistItems = useSelector((state) => state.wishlist.wishlistItems) || [];
   const cartItemCount = cartItems
     ? cartItems.reduce((sum, item) => sum + (item.cartQuantity || 1), 0)
     : 0;
   const userInfo = useSelector((state) => state.auth.userInfo);
 
   const isHomeRoute = location.pathname === '/';
+
+  useEffect(() => {
+    if (userInfo?.token) {
+      dispatch(getCloudWishlist());
+    } else {
+      dispatch(clearLocalWishlist());
+    }
+  }, [dispatch, userInfo?.token]);
 
   useEffect(() => {
     if (!searchOpen) return;
@@ -44,13 +54,6 @@ function Navbar() {
       targetInput.focus();
     }
   }, [searchOpen]);
-
-  const logoutHandler = () => {
-    dispatch(logout());
-    dispatch(clearCart());
-    setMobileMenuOpen(false);
-    navigate('/login');
-  };
 
   const handleSearchSubmit = (submittedKeyword) => {
     const trimmed = (submittedKeyword ?? keyword).trim();
@@ -148,27 +151,16 @@ function Navbar() {
       </Link>
 
       {userInfo ? (
-        <>
-          <Link
-            to="/account"
-            aria-label={`Account (${userInfo.name})`}
-            title={`Hi, ${userInfo.name.split(' ')[0]}`}
-            className="ds-icon-btn ds-icon-btn--md ds-icon-btn--charcoal"
-          >
-            <span className="kapil-user-initial">
-              {userInfo.name.charAt(0).toUpperCase()}
-            </span>
-          </Link>
-          <IconButton
-            size="md"
-            aria-label="Log out"
-            title="Log out"
-            onClick={logoutHandler}
-            className="ds-nav__logout-btn"
-          >
-            <LogOut size={16} strokeWidth={1.75} />
-          </IconButton>
-        </>
+        <Link
+          to="/account"
+          aria-label={`Account (${userInfo.name})`}
+          title={`Hi, ${userInfo.name.split(' ')[0]}`}
+          className="ds-icon-btn ds-icon-btn--md ds-icon-btn--charcoal"
+        >
+          <span className="moises-user-initial">
+            {userInfo.name.charAt(0).toUpperCase()}
+          </span>
+        </Link>
       ) : (
         <Link
           to="/login"
@@ -215,51 +207,76 @@ function Navbar() {
     />
   );
 
+  const mobileExtraLinks = [
+    {
+      id: 'size-fit-guide',
+      label: 'Size & Fit Guide',
+      onClick: () =>
+        openSizeGuide({
+          initialTab: location.pathname.includes('beauty') ? 'beauty' : 'clothing',
+        }),
+    },
+  ];
+
   const mobileQuickLinksSlot = (
-    <div className="ds-mobile-drawer__quick">
+    <div className="bread-crumb-toggle-mobile-viewport__quick">
       <Link
         to="/wishlist"
-        className="ds-mobile-drawer__quick-link"
+        className="bread-crumb-toggle-mobile-viewport__quick-btn"
         onClick={() => setMobileMenuOpen(false)}
       >
-        <Heart size={16} strokeWidth={1.75} />
+        <Heart size={16} strokeWidth={1.75} aria-hidden="true" />
         <span>Wishlist</span>
+        {wishlistItems.length > 0 && (
+          <span className="bread-crumb-toggle-mobile-viewport__quick-count tabular-nums">
+            {wishlistItems.length}
+          </span>
+        )}
       </Link>
       <Link
         to="/cart"
-        className="ds-mobile-drawer__quick-link"
+        aria-label="Shopping Bag"
+        className="bread-crumb-toggle-mobile-viewport__quick-btn"
         onClick={() => setMobileMenuOpen(false)}
       >
-        <ShoppingBag size={16} strokeWidth={1.75} />
-        <span>Shopping Bag ({cartItemCount})</span>
-      </Link>
-      <Link
-        to={userInfo ? '/account' : '/login'}
-        className="ds-mobile-drawer__quick-link"
-        onClick={() => setMobileMenuOpen(false)}
-      >
-        <User size={16} strokeWidth={1.75} />
-        <span>{userInfo ? `Account · ${userInfo.name.split(' ')[0]}` : 'Account / Sign In'}</span>
+        <ShoppingBag size={16} strokeWidth={1.75} aria-hidden="true" />
+        <span>Bag</span>
+        <span className="bread-crumb-toggle-mobile-viewport__quick-count tabular-nums">
+          {cartItemCount}
+        </span>
       </Link>
     </div>
   );
 
-  const mobileFooterSlot = userInfo ? (
-    <Button variant="outline" size="md" fullWidth onClick={logoutHandler}>
-      Log out ({userInfo.name.split(' ')[0]})
-    </Button>
-  ) : (
-    <Button
-      variant="primary"
-      size="md"
-      fullWidth
-      onClick={() => {
-        setMobileMenuOpen(false);
-        navigate('/login');
-      }}
-    >
-      Sign In
-    </Button>
+  const mobileFooterSlot = (
+    <div className="bread-crumb-toggle-mobile-viewport__profile">
+      <Link
+        to={userInfo ? '/account' : '/login'}
+        className="bread-crumb-toggle-mobile-viewport__profile-link"
+        onClick={() => setMobileMenuOpen(false)}
+      >
+        <span className="bread-crumb-toggle-mobile-viewport__avatar" aria-hidden="true">
+          {userInfo ? userInfo.name.charAt(0).toUpperCase() : <User size={16} strokeWidth={1.75} />}
+        </span>
+        <span className="bread-crumb-toggle-mobile-viewport__profile-meta">
+          <strong>{userInfo ? userInfo.name : 'Moises'}</strong>
+          <span>{userInfo ? 'Manage account & orders' : 'Sign in or create account'}</span>
+        </span>
+      </Link>
+
+      <button
+        type="button"
+        onClick={() => {
+          setMobileMenuOpen(false);
+          navigate(userInfo ? '/account' : '/login');
+        }}
+        aria-label={userInfo ? 'Open account' : 'Sign in'}
+        title={userInfo ? 'My Account' : 'Sign in'}
+        className="bread-crumb-toggle-mobile-viewport__action-circle"
+      >
+        <ArrowRight size={16} strokeWidth={1.85} />
+      </button>
+    </div>
   );
 
   return (
@@ -275,6 +292,7 @@ function Navbar() {
       mobileTopSlot={mobileTopSlot}
       mobileQuickLinksSlot={mobileQuickLinksSlot}
       mobileFooterSlot={mobileFooterSlot}
+      mobileExtraLinks={mobileExtraLinks}
     />
   );
 }
